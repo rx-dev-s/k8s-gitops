@@ -26,7 +26,7 @@ spec:
     spec:
       containers:
         - name: worker
-          image: docker.io/library/tellurion-core:head
+          image: docker.io/library/tellurion-core:main-95ad4e1
           imagePullPolicy: Never
           command: ["/app/worker"]
           env:

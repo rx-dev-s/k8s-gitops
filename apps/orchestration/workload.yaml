@@ -39,7 +39,7 @@ spec:
     spec:
       containers:
         - name: orchestration
-          image: docker.io/library/tellurion-orchestration:qa
+          image: docker.io/library/tellurion-orchestration:main-50a2767
           imagePullPolicy: Never
           args:
             - -addr

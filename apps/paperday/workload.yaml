@@ -40,7 +40,7 @@ spec:
     spec:
       containers:
         - name: paperday
-          image: docker.io/library/tellurion-core:head
+          image: docker.io/library/tellurion-core:main-95ad4e1
           imagePullPolicy: Never
           command: ["/app/paperday"]
           args:

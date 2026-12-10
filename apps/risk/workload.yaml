@@ -46,7 +46,7 @@ spec:
     spec:
       containers:
         - name: risk
-          image: docker.io/library/tellurion-risk:dev
+          image: docker.io/library/tellurion-risk:main-3823683
           imagePullPolicy: Never
           args:
             - -addr

@@ -41,7 +41,7 @@ spec:
     spec:
       containers:
         - name: ai-service
-          image: docker.io/library/tellurion-ai-service:qa
+          image: docker.io/library/tellurion-ai-service:main-57e41cf
           imagePullPolicy: Never
           env:
             - name: DATABASE_HOST

@@ -46,7 +46,7 @@ spec:
     spec:
       containers:
         - name: broker
-          image: docker.io/library/tellurion-broker:dev
+          image: docker.io/library/tellurion-broker:main-155f3cd
           imagePullPolicy: Never
           args:
             - -addr

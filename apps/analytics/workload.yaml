@@ -39,7 +39,7 @@ spec:
     spec:
       containers:
         - name: analytics
-          image: docker.io/library/tellurion-analytics:qa
+          image: docker.io/library/tellurion-analytics:main-0237f13
           imagePullPolicy: Never
           args:
             - -addr

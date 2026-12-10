@@ -40,7 +40,7 @@ spec:
     spec:
       containers:
         - name: strategy
-          image: docker.io/library/tellurion-strategy:qa
+          image: docker.io/library/tellurion-strategy:main-ee53aea
           imagePullPolicy: Never
           args:
             - -addr
