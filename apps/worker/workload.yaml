@@ -1,0 +1,93 @@
+# orchestration-worker（core 的 cmd/worker，无监听）。它从 orchestration 领 run
+# 并在本进程内跑回测，因此需要与 analysis-service 同源的库 / 取数 / 风控配置。
+# 编排或取数不可达时 fail-closed 退出，由 Deployment 重启重试（compose 里是
+# restart: "no"，k8s 里必须让它重试，否则一次 DNS 抖动就永久掉线）。
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: worker
+  namespace: qa
+  labels:
+    app: worker
+spec:
+  replicas: 1
+  strategy:
+    type: RollingUpdate
+    rollingUpdate:
+      maxSurge: 0
+      maxUnavailable: 1
+  selector:
+    matchLabels:
+      app: worker
+  template:
+    metadata:
+      labels:
+        app: worker
+    spec:
+      containers:
+        - name: worker
+          image: docker.io/library/tellurion-core:head
+          imagePullPolicy: Never
+          command: ["/app/worker"]
+          env:
+            - name: DATABASE_HOST
+              value: postgres-svc
+            - name: DATABASE_PORT
+              value: "5432"
+            - name: DATABASE_USER
+              value: postgres
+            - name: DATABASE_DATABASE
+              value: tellurion
+            - name: DATABASE_SSLMODE
+              value: disable
+            - name: DATABASE_PASSWORD
+              valueFrom:
+                secretKeyRef:
+                  name: qa-app-secrets
+                  key: POSTGRES_PASSWORD
+            - name: JWT_SECRET
+              valueFrom:
+                secretKeyRef:
+                  name: qa-app-secrets
+                  key: JWT_SECRET
+            - name: ORCHESTRATION_URL
+              value: http://orchestration-svc:8088
+            - name: ORCHESTRATION_SERVICE_TOKEN
+              valueFrom:
+                secretKeyRef:
+                  name: qa-app-secrets
+                  key: QA_PEER_SERVICE_TOKEN
+            - name: DATA_SERVICE_URL
+              value: http://data-service-svc:8081
+            - name: DATA_SERVICE_TOKEN
+              valueFrom:
+                secretKeyRef:
+                  name: qa-app-secrets
+                  key: CORE_DATA_SERVICE_TOKEN
+            # worker 跑的就是回测引擎：risk 规则快照与 provenance 同 analysis。
+            - name: RISK_SERVICE_RESOLVE_ENABLED
+              value: "true"
+            - name: RISK_SERVICE_RESOLVE_URL
+              value: http://risk-svc:8089
+            - name: BROKER_URL
+              value: http://broker-svc:8091
+            - name: BROKER_SERVICE_TOKEN
+              valueFrom:
+                secretKeyRef:
+                  name: qa-app-secrets
+                  key: BROKER_SERVICE_TOKEN
+            - name: BROKER_ACCOUNT_ID
+              value: mock
+            - name: BROKER_CHANNEL
+              value: mock
+            - name: BROKER_ALLOW_MOCK
+              value: "true"
+            - name: LOGGING_LEVEL
+              value: info
+          resources:
+            requests:
+              cpu: 300m
+              memory: 512Mi
+            limits:
+              cpu: "2"
+              memory: 3Gi

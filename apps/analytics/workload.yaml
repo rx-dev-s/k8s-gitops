@@ -1,0 +1,108 @@
+# analytics（指标 / 归因 / 敏感性 / 蒙特卡洛 :8087）。只按 run_id 读结果，
+# 零 import core 引擎；对 core / data / orchestration 的调用都要 service token。
+apiVersion: v1
+kind: Service
+metadata:
+  name: analytics-svc
+  namespace: qa
+  labels:
+    app: analytics
+spec:
+  selector:
+    app: analytics
+  ports:
+    - name: http
+      port: 8087
+      targetPort: 8087
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: analytics
+  namespace: qa
+  labels:
+    app: analytics
+spec:
+  replicas: 1
+  strategy:
+    type: RollingUpdate
+    rollingUpdate:
+      maxSurge: 0
+      maxUnavailable: 1
+  selector:
+    matchLabels:
+      app: analytics
+  template:
+    metadata:
+      labels:
+        app: analytics
+    spec:
+      containers:
+        - name: analytics
+          image: docker.io/library/tellurion-analytics:qa
+          imagePullPolicy: Never
+          args:
+            - -addr
+            - 0.0.0.0:8087
+          env:
+            - name: ANALYTICS_DATABASE_DSN
+              valueFrom:
+                secretKeyRef:
+                  name: qa-app-secrets
+                  key: DATABASE_URL
+            - name: ANALYTICS_CORE_URL
+              value: http://analysis-service-svc:8085
+            - name: ANALYTICS_DATA_URL
+              value: http://data-service-svc:8081
+            - name: ANALYTICS_ARTIFACT_URL
+              value: http://analysis-service-svc:8085/api
+            - name: ANALYTICS_ORCHESTRATION_URL
+              value: http://orchestration-svc:8088
+            - name: ANALYTICS_CORE_TOKEN
+              valueFrom:
+                secretKeyRef:
+                  name: qa-app-secrets
+                  key: QA_PEER_SERVICE_TOKEN
+            - name: ANALYTICS_ARTIFACT_TOKEN
+              valueFrom:
+                secretKeyRef:
+                  name: qa-app-secrets
+                  key: QA_PEER_SERVICE_TOKEN
+            - name: ANALYTICS_DATA_TOKEN
+              valueFrom:
+                secretKeyRef:
+                  name: qa-app-secrets
+                  key: QA_PEER_SERVICE_TOKEN
+            - name: ANALYTICS_ORCHESTRATION_TOKEN
+              valueFrom:
+                secretKeyRef:
+                  name: qa-app-secrets
+                  key: QA_PEER_SERVICE_TOKEN
+            - name: JWT_SECRET
+              valueFrom:
+                secretKeyRef:
+                  name: qa-app-secrets
+                  key: JWT_SECRET
+          ports:
+            - containerPort: 8087
+              name: http
+          resources:
+            requests:
+              cpu: 100m
+              memory: 256Mi
+            limits:
+              cpu: "1"
+              memory: 1Gi
+          readinessProbe:
+            httpGet:
+              path: /healthz
+              port: 8087
+            initialDelaySeconds: 5
+            periodSeconds: 10
+            failureThreshold: 12
+          livenessProbe:
+            httpGet:
+              path: /healthz
+              port: 8087
+            initialDelaySeconds: 30
+            periodSeconds: 20

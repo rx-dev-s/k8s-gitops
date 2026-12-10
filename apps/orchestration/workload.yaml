@@ -1,0 +1,92 @@
+# orchestration（运行编排控制面 :8088）。core 的异步回测提交到这里；
+# worker 从这里领任务。DSN 为空时按设计拒起（fail-closed）。
+apiVersion: v1
+kind: Service
+metadata:
+  name: orchestration-svc
+  namespace: qa
+  labels:
+    app: orchestration
+spec:
+  selector:
+    app: orchestration
+  ports:
+    - name: http
+      port: 8088
+      targetPort: 8088
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: orchestration
+  namespace: qa
+  labels:
+    app: orchestration
+spec:
+  replicas: 1
+  strategy:
+    type: RollingUpdate
+    rollingUpdate:
+      maxSurge: 0
+      maxUnavailable: 1
+  selector:
+    matchLabels:
+      app: orchestration
+  template:
+    metadata:
+      labels:
+        app: orchestration
+    spec:
+      containers:
+        - name: orchestration
+          image: docker.io/library/tellurion-orchestration:qa
+          imagePullPolicy: Never
+          args:
+            - -addr
+            - 0.0.0.0:8088
+          env:
+            - name: ORCHESTRATION_DSN
+              valueFrom:
+                secretKeyRef:
+                  name: qa-app-secrets
+                  key: DATABASE_URL
+            - name: JWT_SECRET
+              valueFrom:
+                secretKeyRef:
+                  name: qa-app-secrets
+                  key: JWT_SECRET
+            # EvidenceBundle 的 strategy_identity 读面（空 = reader 不装配，
+            # bundle 如实报 definition_reader_unwired）。
+            - name: STRATEGY_SERVICE_URL
+              value: http://strategy-svc:8090
+            - name: STRATEGY_SERVICE_TOKEN
+              valueFrom:
+                secretKeyRef:
+                  name: qa-app-secrets
+                  key: QA_PEER_SERVICE_TOKEN
+            # FP 控制面调 paperday 跑日循环（缺失时该控制面报未接线，不影响启动）。
+            - name: CORE_PAPER_URL
+              value: http://paperday-svc:8092
+          ports:
+            - containerPort: 8088
+              name: http
+          resources:
+            requests:
+              cpu: 100m
+              memory: 256Mi
+            limits:
+              cpu: "1"
+              memory: 1Gi
+          readinessProbe:
+            httpGet:
+              path: /readyz
+              port: 8088
+            initialDelaySeconds: 5
+            periodSeconds: 10
+            failureThreshold: 12
+          livenessProbe:
+            httpGet:
+              path: /healthz
+              port: 8088
+            initialDelaySeconds: 30
+            periodSeconds: 20

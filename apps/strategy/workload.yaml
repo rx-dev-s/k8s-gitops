@@ -1,0 +1,90 @@
+# strategy（策略资产服务 :8090）。core 的 strategy_ref 闸门会来取
+# definition / evidence bundle；orchestration 的 EvidenceBundle 也读它。
+# 编译产物落 /data/artifacts（emptyDir：可重建，不进 PVC）。
+apiVersion: v1
+kind: Service
+metadata:
+  name: strategy-svc
+  namespace: qa
+  labels:
+    app: strategy
+spec:
+  selector:
+    app: strategy
+  ports:
+    - name: http
+      port: 8090
+      targetPort: 8090
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: strategy
+  namespace: qa
+  labels:
+    app: strategy
+spec:
+  replicas: 1
+  strategy:
+    type: RollingUpdate
+    rollingUpdate:
+      maxSurge: 0
+      maxUnavailable: 1
+  selector:
+    matchLabels:
+      app: strategy
+  template:
+    metadata:
+      labels:
+        app: strategy
+    spec:
+      containers:
+        - name: strategy
+          image: docker.io/library/tellurion-strategy:qa
+          imagePullPolicy: Never
+          args:
+            - -addr
+            - 0.0.0.0:8090
+            - -cache-dir
+            - /data/artifacts
+          env:
+            - name: STRATEGY_DATABASE_URL
+              valueFrom:
+                secretKeyRef:
+                  name: qa-app-secrets
+                  key: DATABASE_URL
+            - name: JWT_SECRET
+              valueFrom:
+                secretKeyRef:
+                  name: qa-app-secrets
+                  key: JWT_SECRET
+          ports:
+            - containerPort: 8090
+              name: http
+          volumeMounts:
+            - name: artifacts
+              mountPath: /data/artifacts
+          resources:
+            requests:
+              cpu: 100m
+              memory: 256Mi
+            limits:
+              cpu: "1"
+              memory: 1Gi
+          readinessProbe:
+            httpGet:
+              path: /readyz
+              port: 8090
+            initialDelaySeconds: 5
+            periodSeconds: 10
+            failureThreshold: 12
+          livenessProbe:
+            # liveness 不复用 /readyz：库抖动不该把实例杀光。
+            httpGet:
+              path: /healthz
+              port: 8090
+            initialDelaySeconds: 30
+            periodSeconds: 20
+      volumes:
+        - name: artifacts
+          emptyDir: {}

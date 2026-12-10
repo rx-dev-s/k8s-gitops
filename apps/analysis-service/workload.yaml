@@ -105,6 +105,23 @@ spec:
               value: "true"
             - name: RISK_SERVICE_RESOLVE_URL
               value: http://risk-svc:8089
+            # full profile 的四件套：AI 反代 / 策略资产 / 异步编排 / Paper 日循环。
+            - name: AI_SERVICE_URL
+              value: http://ai-service-svc:8086
+            - name: STRATEGY_ASSET_RESOLVE_URL
+              value: http://strategy-svc:8090
+            - name: STRATEGY_ASSET_TOKEN
+              valueFrom:
+                secretKeyRef:
+                  name: qa-app-secrets
+                  key: QA_PEER_SERVICE_TOKEN
+            - name: ORCHESTRATION_URL
+              value: http://orchestration-svc:8088
+            - name: ORCHESTRATION_SERVICE_TOKEN
+              valueFrom:
+                secretKeyRef:
+                  name: qa-app-secrets
+                  key: QA_PEER_SERVICE_TOKEN
             - name: SERVER_GIN_MODE
               value: release
           ports:
