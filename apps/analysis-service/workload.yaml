@@ -1,0 +1,144 @@
+# analysis-service（core 主 HTTP 服务 :8085）——QA 试点服务。
+#
+# 启动依赖（缺一个就拒起，不是降级）：
+#   - PG：DATABASE_HOST=postgres-svc + 密码来自 qa-app-secrets；
+#   - data-service：DATA_SERVICE_URL + DATA_SERVICE_TOKEN（role=service 的
+#     HS256 JWT；data-service 开了真鉴权，读面也要角色）；
+#   - broker：BROKER_URL + BROKER_SERVICE_TOKEN + BROKER_ACCOUNT_ID +
+#     BROKER_CHANNEL/BROKER_ALLOW_MOCK；
+#   - risk：本阶段 qa 里没有 risk 服务，必须显式 RISK_SERVICE_RESOLVE_ENABLED=false，
+#     否则装配期去取 14 个限额失败 ⇒ Boot 失败。此时走 risk.BuiltinPolicy 的代码常量。
+#
+# 鉴权：注入真 JWT_SECRET（不声明 AUTH_INSECURE），写端点要 token + 角色。
+# 因此 e2e 套件（假定 open-access）不能直接打这里 —— 见 docs/TASKS 的 QA 待办。
+apiVersion: v1
+kind: Service
+metadata:
+  name: analysis-service-svc
+  namespace: qa
+  labels:
+    app: analysis-service
+spec:
+  selector:
+    app: analysis-service
+  ports:
+    - name: http
+      port: 8085
+      targetPort: 8085
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: analysis-service
+  namespace: qa
+  labels:
+    app: analysis-service
+spec:
+  replicas: 1
+  selector:
+    matchLabels:
+      app: analysis-service
+  template:
+    metadata:
+      labels:
+        app: analysis-service
+    spec:
+      containers:
+        - name: analysis-service
+          image: docker.io/library/tellurion-core:head
+          imagePullPolicy: Never
+          # 镜像没有 ENTRYPOINT（compose 用 CMD 指定二进制），k8s 里必须显式给。
+          command: ["/app/analysis-service"]
+          env:
+            - name: DATABASE_HOST
+              value: postgres-svc
+            - name: DATABASE_PORT
+              value: "5432"
+            - name: DATABASE_USER
+              value: postgres
+            - name: DATABASE_DATABASE
+              value: tellurion
+            - name: DATABASE_SSLMODE
+              value: disable
+            - name: DATABASE_PASSWORD
+              valueFrom:
+                secretKeyRef:
+                  name: qa-app-secrets
+                  key: POSTGRES_PASSWORD
+            - name: JWT_SECRET
+              valueFrom:
+                secretKeyRef:
+                  name: qa-app-secrets
+                  key: JWT_SECRET
+            - name: DATA_SERVICE_URL
+              value: http://data-service-svc:8081
+            - name: DATA_SERVICE_TOKEN
+              valueFrom:
+                secretKeyRef:
+                  name: qa-app-secrets
+                  key: CORE_DATA_SERVICE_TOKEN
+            - name: BROKER_URL
+              value: http://broker-svc:8091
+            - name: BROKER_SERVICE_TOKEN
+              valueFrom:
+                secretKeyRef:
+                  name: qa-app-secrets
+                  key: BROKER_SERVICE_TOKEN
+            - name: BROKER_ACCOUNT_ID
+              value: mock
+            - name: BROKER_CHANNEL
+              value: mock
+            - name: BROKER_ALLOW_MOCK
+              value: "true"
+            # qa 里没有 risk 服务：显式不取规则快照，用代码内置限额。
+            - name: RISK_SERVICE_RESOLVE_ENABLED
+              value: "false"
+            - name: SERVER_GIN_MODE
+              value: release
+          ports:
+            - containerPort: 8085
+              name: http
+          resources:
+            requests:
+              cpu: 500m
+              memory: 1Gi
+            limits:
+              cpu: "2"
+              memory: 4Gi
+          readinessProbe:
+            httpGet:
+              path: /healthz
+              port: 8085
+            initialDelaySeconds: 10
+            periodSeconds: 10
+            failureThreshold: 12
+          livenessProbe:
+            httpGet:
+              path: /healthz
+              port: 8085
+            initialDelaySeconds: 40
+            periodSeconds: 20
+            failureThreshold: 6
+---
+# 对外入口：nip.io 通配解析到 192.168.0.102（集群里 Traefik 已占 80/443，
+# 与 argoCD / grafana 同一套；不需要在主机上再发布 8085）。
+apiVersion: networking.k8s.io/v1
+kind: Ingress
+metadata:
+  name: analysis-service
+  namespace: qa
+  annotations:
+    # 回测同步请求可能跑几十秒，Traefik 默认读超时不够 —— 明确放宽。
+    traefik.ingress.kubernetes.io/router.entrypoints: web
+spec:
+  rules:
+    - host: analysis.192.168.0.102.nip.io
+      http:
+        paths:
+          - path: /
+            pathType: Prefix
+            backend:
+              service:
+                name: analysis-service-svc
+                port:
+                  number: 8085

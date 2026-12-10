@@ -1,0 +1,80 @@
+# broker 网关（执行通道）：core 的 analysis-service 装配期要求 BROKER_URL 必填，
+# 所以它必须和 analysis 一起在 qa 里存在，否则 analysis 直接拒起（fail-loud）。
+#
+# 通道是 mock（内存撮合，订单永不触达真实柜台）：
+#   - broker 侧 `-account-id mock`；
+#   - analysis 侧 BROKER_CHANNEL=mock + BROKER_ALLOW_MOCK=true 双键确认，
+#     装配期还会 GET 本服务 /version 并要求它自报 mock。
+# 写端点用共享 bearer token（qa-app-secrets/BROKER_SERVICE_TOKEN，由 CI 从
+# JWT_SECRET 派生），不设该 token 时 broker 的写端点是 503 而不是不校验。
+apiVersion: v1
+kind: Service
+metadata:
+  name: broker-svc
+  namespace: qa
+  labels:
+    app: broker
+spec:
+  selector:
+    app: broker
+  ports:
+    - name: http
+      port: 8091
+      targetPort: 8091
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: broker
+  namespace: qa
+  labels:
+    app: broker
+spec:
+  replicas: 1
+  selector:
+    matchLabels:
+      app: broker
+  template:
+    metadata:
+      labels:
+        app: broker
+    spec:
+      containers:
+        - name: broker
+          image: docker.io/library/tellurion-broker:dev
+          imagePullPolicy: Never
+          args:
+            - -addr
+            - 0.0.0.0:8091
+            - -account-id
+            - mock
+            - -cash
+            - "100000000"
+          env:
+            - name: BROKER_SERVICE_TOKEN
+              valueFrom:
+                secretKeyRef:
+                  name: qa-app-secrets
+                  key: BROKER_SERVICE_TOKEN
+          ports:
+            - containerPort: 8091
+              name: http
+          resources:
+            requests:
+              cpu: 50m
+              memory: 64Mi
+            limits:
+              cpu: 500m
+              memory: 256Mi
+          readinessProbe:
+            httpGet:
+              path: /healthz
+              port: 8091
+            initialDelaySeconds: 3
+            periodSeconds: 10
+          livenessProbe:
+            httpGet:
+              path: /healthz
+              port: 8091
+            initialDelaySeconds: 15
+            periodSeconds: 20
