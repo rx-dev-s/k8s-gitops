@@ -1,0 +1,32 @@
+# ArgoCD 自管入口：apps/ 下每个子目录一组工作负载，目录递归同步。
+# k8s-gitops 是 public 仓，ArgoCD 无需仓库凭证即可拉取。
+apiVersion: argoproj.io/v1alpha1
+kind: Application
+metadata:
+  name: qa-apps
+  namespace: argocd
+  finalizers:
+    - resources-finalizer.argocd.argoproj.io
+spec:
+  project: default
+  source:
+    repoURL: https://github.com/rx-dev-s/k8s-gitops.git
+    targetRevision: main
+    path: apps
+    directory:
+      recurse: true
+  destination:
+    server: https://kubernetes.default.svc
+    namespace: qa
+  syncPolicy:
+    automated:
+      prune: true
+      selfHeal: true
+    syncOptions:
+      - CreateNamespace=false
+    retry:
+      limit: 5
+      backoff:
+        duration: 10s
+        factor: 2
+        maxDuration: 3m

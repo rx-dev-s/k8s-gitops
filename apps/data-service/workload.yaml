@@ -1,0 +1,66 @@
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: data-service
+  namespace: qa
+  labels:
+    app: data-service
+spec:
+  replicas: 1
+  selector:
+    matchLabels:
+      app: data-service
+  template:
+    metadata:
+      labels:
+        app: data-service
+    spec:
+      containers:
+        - name: data-service
+          # 由 CI 构建后 `k3s ctr images import` 进节点，再由 GitOps 改成真实 tag。
+          image: docker.io/local/data-service:init
+          imagePullPolicy: Never
+          ports:
+            - containerPort: 8081
+              name: http
+          env:
+            - name: DATABASE_URL
+              valueFrom:
+                secretKeyRef:
+                  name: qa-app-secrets
+                  key: DATABASE_URL
+            # 本集群的 PG 是 postgres:16-alpine，没有 TimescaleDB。
+            - name: DATA_TIMESCALE_VERIFY
+              value: "off"
+          resources:
+            requests:
+              cpu: 100m
+              memory: 256Mi
+            limits:
+              cpu: "1"
+              memory: 1Gi
+          readinessProbe:
+            httpGet:
+              path: /healthz
+              port: 8081
+            initialDelaySeconds: 5
+            periodSeconds: 10
+          livenessProbe:
+            httpGet:
+              path: /healthz
+              port: 8081
+            initialDelaySeconds: 20
+            periodSeconds: 20
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: data-service-svc
+  namespace: qa
+spec:
+  selector:
+    app: data-service
+  ports:
+    - name: http
+      port: 8081
+      targetPort: 8081
