@@ -35,6 +35,14 @@ metadata:
     app: analysis-service
 spec:
   replicas: 1
+  # 单节点 8C 的 qa 里，limits 之和本来就贴着配额上限；默认的 maxSurge=25%
+  # 会在滚动时同时存在新旧两个 Pod，直接撞 quota（实测 FailedCreate）。
+  # 先删后建：单副本 QA 可以接受一次短暂中断。
+  strategy:
+    type: RollingUpdate
+    rollingUpdate:
+      maxSurge: 0
+      maxUnavailable: 1
   selector:
     matchLabels:
       app: analysis-service
