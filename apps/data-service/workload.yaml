@@ -32,6 +32,10 @@ spec:
             # 本集群的 PG 是 postgres:16-alpine，没有 TimescaleDB。
             - name: DATA_TIMESCALE_VERIFY
               value: "off"
+            # 第 2 态：显式声明放开。暴露控制由发布层承担 —— 本服务只有 ClusterIP，
+            # 没有 Ingress / NodePort，局域网不可达。若以后加 Ingress，必须先换成 JWT_SECRET。
+            - name: AUTH_INSECURE
+              value: "true"
           resources:
             requests:
               cpu: 100m
