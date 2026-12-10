@@ -90,9 +90,13 @@ spec:
               value: mock
             - name: BROKER_ALLOW_MOCK
               value: "true"
-            # qa 里没有 risk 服务：显式不取规则快照，用代码内置限额。
+            # risk 服务是**必填**：回测 provenance 要「本次 run 用哪套规则」的
+            # 内容寻址身份，取不到就每个 run 都 risk_rules_unavailable。
+            # （此前写成 false 是为了先让进程起来；实测 2026-12-11 回测直接 500。）
             - name: RISK_SERVICE_RESOLVE_ENABLED
-              value: "false"
+              value: "true"
+            - name: RISK_SERVICE_RESOLVE_URL
+              value: http://risk-svc:8089
             - name: SERVER_GIN_MODE
               value: release
           ports:
