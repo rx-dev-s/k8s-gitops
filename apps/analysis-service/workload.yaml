@@ -53,8 +53,8 @@ spec:
     spec:
       containers:
         - name: analysis-service
-          image: docker.io/library/tellurion-core:main-95ad4e1
-          imagePullPolicy: Never
+          image: 127.0.0.1:5000/qa/tellurion-core:main-95ad4e1
+          imagePullPolicy: IfNotPresent
           # 镜像没有 ENTRYPOINT（compose 用 CMD 指定二进制），k8s 里必须显式给。
           command: ["/app/analysis-service"]
           env:

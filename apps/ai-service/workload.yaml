@@ -41,8 +41,8 @@ spec:
     spec:
       containers:
         - name: ai-service
-          image: docker.io/library/tellurion-ai-service:main-57e41cf
-          imagePullPolicy: Never
+          image: 127.0.0.1:5000/qa/tellurion-ai-service:main-57e41cf
+          imagePullPolicy: IfNotPresent
           env:
             - name: DATABASE_HOST
               value: postgres-svc

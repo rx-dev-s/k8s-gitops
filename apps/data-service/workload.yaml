@@ -23,8 +23,8 @@ spec:
       containers:
         - name: data-service
           # 由 CI 构建后 `k3s ctr images import` 进节点，再由 GitOps 改成真实 tag。
-          image: docker.io/library/tellurion-data:main-f2498a9
-          imagePullPolicy: Never
+          image: 127.0.0.1:5000/qa/tellurion-data:main-f2498a9
+          imagePullPolicy: IfNotPresent
           ports:
             - containerPort: 8081
               name: http

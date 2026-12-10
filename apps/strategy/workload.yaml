@@ -40,8 +40,8 @@ spec:
     spec:
       containers:
         - name: strategy
-          image: docker.io/library/tellurion-strategy:main-ee53aea
-          imagePullPolicy: Never
+          image: 127.0.0.1:5000/qa/tellurion-strategy:main-ee53aea
+          imagePullPolicy: IfNotPresent
           args:
             - -addr
             - 0.0.0.0:8090

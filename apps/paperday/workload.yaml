@@ -40,8 +40,8 @@ spec:
     spec:
       containers:
         - name: paperday
-          image: docker.io/library/tellurion-core:main-95ad4e1
-          imagePullPolicy: Never
+          image: 127.0.0.1:5000/qa/tellurion-core:main-95ad4e1
+          imagePullPolicy: IfNotPresent
           command: ["/app/paperday"]
           args:
             - -addr
