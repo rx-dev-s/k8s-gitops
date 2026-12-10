@@ -34,7 +34,7 @@ spec:
       containers:
         - name: tellurion-ui
           # CI（tellurion-ui 的 deploy-qa.yml）构建后会把这里改成真实 sha tag。
-          image: 127.0.0.1:5000/qa/tellurion-ui:init
+          image: 127.0.0.1:5000/qa/tellurion-ui:64f194c
           imagePullPolicy: IfNotPresent
           ports:
             - containerPort: 8080
