@@ -1,10 +1,9 @@
 # tellurion-ui（Vue 3 SPA，nginx 托管 :8080）—— QA 前端入口。
 #
-# 它把 `/api` 反代到 http://analysis-service:8085（见 tellurion-ui 的
-# deploy/nginx-spa.conf），因此依赖 apps/analysis-service 末尾那个**别名 Service**
-# `analysis-service`（真名是 analysis-service-svc；UI 的 nginx 写死了前者，
-# 加别名比改镜像稳）。同一份 nginx 配置也用于 compose，那里服务名本就是
-# analysis-service，两边因此一致。
+# 它把 `/api` 反代到 NGINX_BACKEND（见 tellurion-ui 的 deploy/nginx-spa.conf.template）。
+# 这里注入的是**FQDN** `analysis-service.qa.svc.cluster.local:8085`：nginx 的
+# resolver 不套 search 后缀，裸名在集群里解析为 NXDOMAIN（2026-12-11 实测，
+# /api 全 502 而 pod 探针全绿）。compose 侧用镜像内默认值（裸服务名）。
 #
 # 浏览器只走 Ingress：ui.192.168.0.102.nip.io → 本 Service:80 → nginx:8080，
 # `/api` 是**同源**反代 ⇒ 不需要把任何源加进 SERVER_CORS_ALLOWED_ORIGINS。
@@ -36,6 +35,16 @@ spec:
           # CI（tellurion-ui 的 deploy-qa.yml）构建后会把这里改成真实 sha tag。
           image: 127.0.0.1:5000/qa/tellurion-ui:64f194c
           imagePullPolicy: IfNotPresent
+          env:
+            # nginx 的 resolver 不套 /etc/resolv.conf 的 search 后缀：写裸名
+            # `analysis-service` 会 NXDOMAIN（实测 /api 全 502），必须是 FQDN。
+            - name: NGINX_BACKEND
+              value: analysis-service.qa.svc.cluster.local:8085
+            # CoreDNS 的 ClusterIP：`kubectl -n kube-system get svc kube-dns
+            # -o jsonpath='{.spec.clusterIP}'`。k3s 默认 service CIDR 是
+            # 10.43.0.0/16（kubeadm 才是 10.96.0.0/12）。
+            - name: NGINX_DNS
+              value: 10.43.0.10
           ports:
             - containerPort: 8080
               name: http
