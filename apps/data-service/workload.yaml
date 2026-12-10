@@ -32,6 +32,12 @@ spec:
             # 本集群的 PG 是 postgres:16-alpine，没有 TimescaleDB。
             - name: DATA_TIMESCALE_VERIFY
               value: "off"
+            # 读表前缀 / DDL 落点。**不能省**：为空时 store 的 MarketSchema 落到
+            # public，于是 `select ... from trading_calendar` 在 public 下找不到表，
+            # 报 42P01（实测 2026-12-11：core 的日历探测因此得到 500，被聚合成
+            # 「trading calendar not synced」）。compose 里一直有这一行。
+            - name: DATA_MARKET_SCHEMA
+              value: market
             # 真鉴权：不声明 AUTH_INSECURE，改为注入 JWT_SECRET。
             - name: JWT_SECRET
               valueFrom:
