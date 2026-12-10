@@ -41,7 +41,7 @@ spec:
     spec:
       containers:
         - name: ai-service
-          image: 127.0.0.1:5000/qa/tellurion-ai-service:main-57e41cf
+          image: 127.0.0.1:5000/qa/tellurion-ai-service:50a322e
           imagePullPolicy: IfNotPresent
           env:
             - name: DATABASE_HOST
