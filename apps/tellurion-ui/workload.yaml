@@ -33,7 +33,7 @@ spec:
       containers:
         - name: tellurion-ui
           # CI（tellurion-ui 的 deploy-qa.yml）构建后会把这里改成真实 sha tag。
-          image: 127.0.0.1:5000/qa/tellurion-ui:2dd7fd8
+          image: 127.0.0.1:5000/qa/tellurion-ui:23e6f80
           imagePullPolicy: IfNotPresent
           env:
             # nginx 的 resolver 不套 /etc/resolv.conf 的 search 后缀：写裸名
