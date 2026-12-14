@@ -61,6 +61,17 @@ spec:
           # 镜像没有 ENTRYPOINT（compose 用 CMD 指定二进制），k8s 里必须显式给。
           command: ["/app/analysis-service"]
           env:
+            # ADR-054 D5：追踪导出到集群内 Tempo（OTLP HTTP :4318）。这三行缺失
+            # 意味着 kit 的 Init 走 no-op（只传播不导出）—— QA 里就看不到 trace，
+            # 不是「追踪坏了」。采样 15% 是 ADR 定的区间下限。
+            - name: OTEL_SERVICE_NAME
+              value: analysis-service
+            - name: OTEL_EXPORTER_OTLP_ENDPOINT
+              value: http://tempo.observability.svc.cluster.local:4318
+            - name: OTEL_EXPORTER_OTLP_INSECURE
+              value: "true"
+            - name: OTEL_TRACES_SAMPLER_ARG
+              value: "0.15"
             - name: DATABASE_HOST
               value: postgres-svc
             - name: DATABASE_PORT

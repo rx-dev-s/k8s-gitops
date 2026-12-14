@@ -1,0 +1,108 @@
+# V3 语义探针（ADR-054 D5 / P4）：比 blackbox 的 http_2xx 多查两件事。
+#
+# blackbox 只回答「HTTP 回来 200 了吗」；这一条回答「这套镜像的追踪接线真的生效
+# 了吗」—— 200 但响应头没有 X-Trace-ID，说明跑的还是接线前的镜像，或 OTEL_*
+# 环境变量没注入（kit 的 Init 在 Endpoint 为空时是 no-op，只传播不导出）。
+#
+# 为什么不用自建探针镜像：devkit 目前没有镜像仓与构建流水线，为这一条再造一套
+# 构建是第二套真相；`curlimages/curl` + ConfigMap 脚本足够表达判据，且升级只是
+# 改脚本。镜像 tag 已核实存在（8.11.1）。
+#
+# 放置：`observability`（不占 qa 的 4C/8Gi 配额；脚本只做三次 GET）。
+# 失败语义：脚本非零退出 → Job failed → `kube_job_failed` 可被 Alertmanager 抓到。
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: v3-probe-script
+  namespace: observability
+  annotations:
+    argocd.argoproj.io/sync-wave: "20"
+data:
+  probe.sh: |
+    #!/bin/sh
+    # 判据：HTTP 200 且响应头有 X-Trace-ID（kit/otel 的 server 中间件回写）。
+    # 两个条件分开报，避免「200 就当通过」把断链的镜像放过去。
+    set -u
+    fail=0
+
+    check() {
+      name=$1
+      url=$2
+      hdr=$(mktemp)
+      body=$(mktemp)
+      code=$(curl -sS -m 10 -o "$body" -D "$hdr" -w '%{http_code}' "$url" 2>/dev/null) || code=000
+      trace=$(grep -i '^x-trace-id:' "$hdr" 2>/dev/null | head -1 | cut -d' ' -f2 | tr -d '\r')
+      if [ "$code" != "200" ]; then
+        echo "FAIL $name $url status=$code body=$(head -c 200 "$body")"
+        fail=1
+      elif [ -z "$trace" ]; then
+        echo "FAIL $name $url status=200 但没有 X-Trace-ID：镜像不是接线版，或 OTEL_EXPORTER_OTLP_ENDPOINT 没注入"
+        fail=1
+      else
+        echo "OK   $name status=200 trace=$trace"
+      fi
+      rm -f "$hdr" "$body"
+    }
+
+    check analysis "http://analysis-service-svc.qa.svc.cluster.local:8085/api/health"
+    check data     "http://data-service-svc.qa.svc.cluster.local:8081/health"
+    check ai       "http://ai-service-svc.qa.svc.cluster.local:8086/healthz"
+
+    exit "$fail"
+---
+apiVersion: batch/v1
+kind: CronJob
+metadata:
+  name: v3-probe
+  namespace: observability
+  annotations:
+    argocd.argoproj.io/sync-wave: "20"
+spec:
+  schedule: "*/10 * * * *"
+  concurrencyPolicy: Forbid
+  startingDeadlineSeconds: 60
+  successfulJobsHistoryLimit: 3
+  failedJobsHistoryLimit: 3
+  jobTemplate:
+    spec:
+      backoffLimit: 1
+      activeDeadlineSeconds: 120
+      template:
+        spec:
+          restartPolicy: Never
+          automountServiceAccountToken: false
+          securityContext:
+            runAsNonRoot: true
+            runAsUser: 100
+            seccompProfile:
+              type: RuntimeDefault
+          containers:
+            - name: probe
+              image: curlimages/curl:8.11.1
+              imagePullPolicy: IfNotPresent
+              command: ["/bin/sh", "/scripts/probe.sh"]
+              securityContext:
+                allowPrivilegeEscalation: false
+                readOnlyRootFilesystem: true
+                capabilities:
+                  drop: ["ALL"]
+              resources:
+                requests:
+                  cpu: 10m
+                  memory: 16Mi
+                limits:
+                  cpu: 100m
+                  memory: 64Mi
+              volumeMounts:
+                - name: script
+                  mountPath: /scripts
+                  readOnly: true
+                - name: tmp
+                  mountPath: /tmp
+          volumes:
+            - name: script
+              configMap:
+                name: v3-probe-script
+                defaultMode: 0555
+            - name: tmp
+              emptyDir: {}
