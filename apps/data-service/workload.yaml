@@ -61,11 +61,19 @@ spec:
             # 参考数据作业（index_daily / stocks / trading_calendar）走 Tushare 参考腿：
             # 无 TUSHARE_TOKEN 时 ReferenceRunner 不接线，这类作业以
             # `misconfigured: reference sync is not wired` 响亮失败。
+            #
+            # `optional: true`：QA 是自托管沙盒，**不持有任何外部厂商凭证**
+            # （同 ADR-054「QA 不接真实柜台 / 不接数据商」）。secretKeyRef 少了
+            # optional，缺键会让 Pod 直接 CreateContainerConfigError —— 2026-12-14
+            # 首次滚动就撞上（qa-app-secrets 里没有 TUSHARE_TOKEN）。可选引用让
+            # 「无凭证」表现为「参考腿未接线」这个已知降级，而不是整个数据服务起不来。
+            # 生产环境由那边的 Secret 提供该键，行为不变。
             - name: TUSHARE_TOKEN
               valueFrom:
                 secretKeyRef:
                   name: qa-app-secrets
                   key: TUSHARE_TOKEN
+                  optional: true
           resources:
             requests:
               cpu: 100m
