@@ -1,0 +1,114 @@
+From c9567c05fedbd2b88f8363d5bb96ad0bbbba61e7 Mon Sep 17 00:00:00 2001
+From: qa-bot <qa-bot@users.noreply.github.com>
+Date: Tue, 15 Dec 2026 01:36:27 +0800
+Subject: [PATCH] =?UTF-8?q?test(qa):=20v3-probe=20=E5=A2=9E=E5=8A=A0=20UI?=
+ =?UTF-8?q?=20/api=20=E5=90=8C=E6=BA=90=E5=88=A4=E6=8D=AE=EF=BC=88200=20+?=
+ =?UTF-8?q?=20X-Trace-ID=20+=20body=20=E4=B8=80=E8=87=B4=EF=BC=89?=
+MIME-Version: 1.0
+Content-Type: text/plain; charset=UTF-8
+Content-Transfer-Encoding: 8bit
+
+core 直连 /api/health 回来 200 不能证明浏览器走的那条路通：浏览器只走 Ingress →
+tellurion-ui-svc:80 → nginx:8080 → /api 反代到 core，2026-12-11 就是这条链断着
+（nginx resolver 不套 search 后缀，裸服务名 NXDOMAIN ⇒ /api 全 502）而三个 pod
+探针全绿。blackbox 的 http_2xx 与既有三条 check 都看不见这个形态。
+
+新增 check_ui_api：
+- 请求 tellurion-ui-svc.qa.svc.cluster.local/api/health，断言 200；
+- 断言响应头有 X-Trace-ID（nginx 透传上游头，否则说明反代的不是接线版 core）；
+- 取直连 core（analysis-service-svc:8085/api/health）的 body 做对照，断言两者一致；
+- 对照本身取不到时明确报「对照取样失败」，不当成通过。
+失败语义与既有 check 相同：打 FAIL、fail=1、最终非零退出 ⇒ Job failed ⇒ 被
+kube_job_failed 抓到，没有「仅记录」的中间档。
+
+部署前提与未验证项写在文件头：platform/ 由 qa-platform Application 递归同步，合进
+main 即下发；沙箱无 kubectl，未 apply、未跑过 Job；body 逐字节一致依赖 /api/health
+响应体确定性，nginx 是否透传 X-Trace-ID 与是否保留 /api 前缀均未实测。
+静态检查：YAML 解析通过、抽出 probe.sh 后 sh -n 与 shellcheck（无告警）通过。
+---
+ platform/v3-probe-cronjob.yaml | 61 +++++++++++++++++++++++++++++++++-
+ 1 file changed, 60 insertions(+), 1 deletion(-)
+
+diff --git a/platform/v3-probe-cronjob.yaml b/platform/v3-probe-cronjob.yaml
+index b73544a..095bed9 100644
+--- a/platform/v3-probe-cronjob.yaml
++++ b/platform/v3-probe-cronjob.yaml
+@@ -8,8 +8,30 @@
+ # 构建是第二套真相；`curlimages/curl` + ConfigMap 脚本足够表达判据，且升级只是
+ # 改脚本。镜像 tag 已核实存在（8.11.1）。
+ #
+-# 放置：`observability`（不占 qa 的 4C/8Gi 配额；脚本只做三次 GET）。
++# 放置：`observability`（不占 qa 的 4C/8Gi 配额；脚本只做五次 GET：三条直连
++# health + UI 与 core 的对照各一次）。
+ # 失败语义：脚本非零退出 → Job failed → `kube_job_failed` 可被 Alertmanager 抓到。
++# 新增判据（2026-12-15，见脚本里的 check_ui_api）与既有三条**同一语义**：打一条 FAIL
++# 到 stdout、置 fail=1、最终非零退出，没有「告警级/仅记录」的中间档。
++#
++# --- UI /api 同源判据的部署前提 ---
++#   - tellurion-ui-svc 在 qa（apps/tellurion-ui/workload.yaml：Service:80 → nginx:8080），
++#     NGINX_BACKEND=analysis-service.qa.svc.cluster.local:8085（FQDN，nginx resolver 不套
++#     search 后缀）；core 的 /api/health 免鉴权，blackbox probes.yaml 已在查同一个 URL。
++#   - 本文件随 qa-platform Application 递归同步 platform/：合进 main 即下发，无需手工
++#     kubectl apply。ConfigMap 改了脚本后，下一个 cron 周期（≤10 分钟）取到新脚本；
++#     已经在跑的 Job 不会热更（脚本在容器启动时读取）。
++#
++# --- 未验证项（本次改动） ---
++#   - 沙箱里没有 kubectl：未 apply、未手工跑过一次 Job，判定逻辑全部未实测。
++#   - 「body 与直连 core 逐字节一致」依赖 /api/health 响应体是确定性的。若 core 在 body
++#     里回请求级字段（trace id / 时间戳 / host），这条会恒红 —— 那时应当比对归一化后的
++#     字段，而不是把判据放宽成「200 就算过」。
++#   - nginx 是否原样透传上游的 X-Trace-ID 未实测（默认行为是透传，但没在集群里确认）。
++#   - nginx 的 `location /api` 是否**保留** `/api` 前缀（`proxy_pass <backend>;` 保留，
++#     `proxy_pass <backend>/;` 会剥掉）取决于 tellurion-ui 仓的 deploy/nginx-spa.conf.template，
++#     本仓看不到该文件，按「保留」写判据（core 的路由是 /api/health，浏览器也是这么调的）。
++#     若实测是剥离前缀，应改 UI 侧请求路径而不是把探针改成 /health。
+ apiVersion: v1
+ kind: ConfigMap
+ metadata:
+@@ -48,6 +70,43 @@ data:
+     check data     "http://data-service-svc.qa.svc.cluster.local:8081/healthz"
+     check ai       "http://ai-service-svc.qa.svc.cluster.local:8086/healthz"
+ 
++    # UI /api 同源判据：core 直连 200 **不能**证明浏览器走的那条路通。
++    # 浏览器只走 Ingress → tellurion-ui-svc:80 → nginx:8080 → `/api` 反代到 core；
++    # 2026-12-11 这条链断着（nginx resolver 不套 search 后缀，裸服务名 NXDOMAIN ⇒
++    # /api 全 502）而三个 pod 探针全绿 —— 正是这条判据要抓的形态。
++    check_ui_api() {
++      ui_url="http://tellurion-ui-svc.qa.svc.cluster.local/api/health"
++      core_url="http://analysis-service-svc.qa.svc.cluster.local:8085/api/health"
++      ui_hdr=$(mktemp)
++      ui_body=$(mktemp)
++      core_body=$(mktemp)
++      ui_code=$(curl -sS -m 10 -o "$ui_body" -D "$ui_hdr" -w '%{http_code}' "$ui_url" 2>/dev/null) || ui_code=000
++      core_code=$(curl -sS -m 10 -o "$core_body" -w '%{http_code}' "$core_url" 2>/dev/null) || core_code=000
++      ui_trace=$(grep -i '^x-trace-id:' "$ui_hdr" 2>/dev/null | head -1 | cut -d' ' -f2 | tr -d '\r')
++      # 断言逐条报，顺序即根因优先级：先看 UI 这一跳通不通，再看对照取不取得到，
++      # 再看追踪头，最后才谈 body 一致 —— 否则「400 却说 body 不一致」会误导排查方向。
++      # body 比对走命令替换（会吃掉末尾换行）：结尾换行不同不该算失败，差异落在正文上才算。
++      if [ "$ui_code" != "200" ]; then
++        echo "FAIL ui /api/health status=$ui_code body=$(head -c 200 "$ui_body")：nginx 的 /api 反代不通（NGINX_BACKEND 解析不到 core？）"
++        fail=1
++      elif [ "$core_code" != "200" ]; then
++        # 对照失败时不下结论：分不清是 UI 坏了还是对照没取到，不许当成通过。
++        echo "FAIL ui /api/health 对照取样失败：直连 core /api/health 回 status=$core_code，无法判定 body 是否一致"
++        fail=1
++      elif [ -z "$ui_trace" ]; then
++        echo "FAIL ui /api/health status=200 但没有 X-Trace-ID：nginx 没透传上游响应头，或反代的不是接线版 core"
++        fail=1
++      elif [ "$(cat "$ui_body")" != "$(cat "$core_body")" ]; then
++        echo "FAIL ui /api/health body 与直连 core 不一致 ui=$(head -c 200 "$ui_body") core=$(head -c 200 "$core_body")"
++        fail=1
++      else
++        echo "OK   ui status=200 trace=$ui_trace body=matches-core"
++      fi
++      rm -f "$ui_hdr" "$ui_body" "$core_body"
++    }
++
++    check_ui_api
++
+     exit "$fail"
+ ---
+ apiVersion: batch/v1
+-- 
+2.47.3
+
