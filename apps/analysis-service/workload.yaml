@@ -64,10 +64,14 @@ spec:
             # ADR-054 D5：追踪导出到集群内 Tempo（OTLP HTTP :4318）。这三行缺失
             # 意味着 kit 的 Init 走 no-op（只传播不导出）—— QA 里就看不到 trace，
             # 不是「追踪坏了」。采样 15% 是 ADR 定的区间下限。
+            #
+            # 端点必须带 /v1/traces 路径：kit v0.9.0 用 otlptracehttp.WithEndpointURL，
+            # 该选项把 URL 当「完整 URL」，路径为空时落到根 "/"（实测 404 page not found），
+            # 不会像 OTEL 规范那样自动补 /v1/traces。kit 侧修复另立单（tellurion-kit）。
             - name: OTEL_SERVICE_NAME
               value: analysis-service
             - name: OTEL_EXPORTER_OTLP_ENDPOINT
-              value: http://tempo.observability.svc.cluster.local:4318
+              value: http://tempo.observability.svc.cluster.local:4318/v1/traces
             - name: OTEL_EXPORTER_OTLP_INSECURE
               value: "true"
             - name: OTEL_TRACES_SAMPLER_ARG
