@@ -26,7 +26,7 @@ spec:
     spec:
       containers:
         - name: worker
-          image: 127.0.0.1:5000/qa/tellurion-core:314ec33
+          image: 127.0.0.1:5000/qa/tellurion-core:b1a18dc
           imagePullPolicy: IfNotPresent
           command: ["/app/worker"]
           env:
