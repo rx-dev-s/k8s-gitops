@@ -1,0 +1,356 @@
+# QA 平台总览仪表盘（ADR-054 D5 / P4）。
+#
+# 形态：ConfigMap + grafana_dashboard 标签，由 kube-prometheus-stack 的 grafana
+# sidecar 自动装载（sidecar 必然 watch 自己所在 namespace，所以放在 observability
+# 而不是 qa —— 放 qa 需要改 sidecar 的 searchNamespaces）。
+#
+# 指标来源与口径（面板里每一条都用真实存在的名字，不猜）：
+#   - probe_success{job=~"qa-.*"}      ← platform/probes.yaml 的三个 Probe（黑盒）
+#   - up{namespace="qa"}               ← 本组 ServiceMonitor / 各 chart 的默认抓取
+#   - kube_pod_container_*             ← kube-prometheus-stack 的 kube-state-metrics
+#   - container_cpu/memory_*           ← node-exporter / kubelet cadvisor
+#   - http_client_requests_total / backtest_duration_seconds / backtest_runs_*
+#                                      ← core `pkg/observability/metrics.go`（analysis-service /metrics）
+#   - pg_up / pg_stat_database_*       ← apps/postgres-exporter
+#   - node_filesystem_*{mountpoint="/"}← node-exporter（宿主根盘；local-path PVC 也在 / 下）
+#
+# 未验证项如实写明：本文件只做 JSON 语法 + kubectl dry-run 校验；面板查询本身
+# 要等观测栈真跑起来（P1 bootstrap 之后）才能看到曲线。改 expr 后请在 Grafana
+# 里点「Inspect → Query」确认返回非空，再把结论写回 tellurion:docs/TASKS.md P4。
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: qa-observability-dashboards
+  namespace: observability
+  labels:
+    grafana_dashboard: "1"
+  annotations:
+    argocd.argoproj.io/sync-wave: "10"
+data:
+  qa-overview.json: |
+    {
+      "annotations": { "list": [] },
+      "editable": true,
+      "graphTooltip": 1,
+      "panels": [
+        {
+          "collapsed": false,
+          "gridPos": { "h": 1, "w": 24, "x": 0, "y": 0 },
+          "id": 100,
+          "panels": [],
+          "title": "可用性（黑盒探针 / 抓取目标）",
+          "type": "row"
+        },
+        {
+          "datasource": { "type": "prometheus", "uid": "prometheus" },
+          "fieldConfig": {
+            "defaults": {
+              "color": { "mode": "thresholds" },
+              "mappings": [
+                { "options": { "0": { "color": "red", "index": 1, "text": "DOWN" } }, "type": "value" },
+                { "options": { "1": { "color": "green", "index": 0, "text": "UP" } }, "type": "value" }
+              ],
+              "thresholds": { "mode": "absolute", "steps": [{ "color": "red", "value": null }, { "color": "green", "value": 1 }] }
+            },
+            "overrides": []
+          },
+          "gridPos": { "h": 6, "w": 12, "x": 0, "y": 1 },
+          "id": 1,
+          "options": {
+            "colorMode": "background",
+            "graphMode": "none",
+            "justifyMode": "auto",
+            "orientation": "horizontal",
+            "reduceOptions": { "calcs": ["lastNotNull"], "fields": "", "values": false },
+            "textMode": "auto"
+          },
+          "targets": [
+            {
+              "datasource": { "type": "prometheus", "uid": "prometheus" },
+              "expr": "min by (service) (probe_success{job=~\"qa-.*\"})",
+              "legendFormat": "{{service}}",
+              "refId": "A"
+            }
+          ],
+          "title": "黑盒探针（analysis / data / ai 的健康路径）",
+          "type": "stat"
+        },
+        {
+          "datasource": { "type": "prometheus", "uid": "prometheus" },
+          "fieldConfig": {
+            "defaults": { "unit": "short", "min": 0 },
+            "overrides": []
+          },
+          "gridPos": { "h": 6, "w": 6, "x": 12, "y": 1 },
+          "id": 2,
+          "options": {
+            "legend": { "displayMode": "list", "placement": "bottom", "showLegend": true },
+            "tooltip": { "mode": "multi", "sort": "none" }
+          },
+          "targets": [
+            {
+              "datasource": { "type": "prometheus", "uid": "prometheus" },
+              "expr": "sum by (job) (up{namespace=\"qa\"})",
+              "legendFormat": "{{job}}",
+              "refId": "A"
+            }
+          ],
+          "title": "qa 抓取目标存活数",
+          "type": "timeseries"
+        },
+        {
+          "datasource": { "type": "prometheus", "uid": "prometheus" },
+          "fieldConfig": {
+            "defaults": { "unit": "percentunit", "min": 0, "max": 1, "decimals": 1 },
+            "overrides": []
+          },
+          "gridPos": { "h": 6, "w": 6, "x": 18, "y": 1 },
+          "id": 3,
+          "options": {
+            "colorMode": "value",
+            "graphMode": "area",
+            "orientation": "auto",
+            "reduceOptions": { "calcs": ["lastNotNull"], "fields": "", "values": false },
+            "textMode": "auto"
+          },
+          "targets": [
+            {
+              "datasource": { "type": "prometheus", "uid": "prometheus" },
+              "expr": "min(node_filesystem_avail_bytes{mountpoint=\"/\"} / node_filesystem_size_bytes{mountpoint=\"/\"})",
+              "legendFormat": "root fs",
+              "refId": "A"
+            }
+          ],
+          "title": "宿主根盘剩余（local-path PVC 也在这里）",
+          "type": "stat"
+        },
+        {
+          "collapsed": false,
+          "gridPos": { "h": 1, "w": 24, "x": 0, "y": 7 },
+          "id": 101,
+          "panels": [],
+          "title": "QA 工作负载",
+          "type": "row"
+        },
+        {
+          "datasource": { "type": "prometheus", "uid": "prometheus" },
+          "fieldConfig": {
+            "defaults": { "unit": "short", "min": 0 },
+            "overrides": []
+          },
+          "gridPos": { "h": 7, "w": 12, "x": 0, "y": 8 },
+          "id": 4,
+          "options": {
+            "legend": { "displayMode": "list", "placement": "bottom", "showLegend": true },
+            "tooltip": { "mode": "multi", "sort": "none" }
+          },
+          "targets": [
+            {
+              "datasource": { "type": "prometheus", "uid": "prometheus" },
+              "expr": "sum by (pod) (kube_pod_container_status_restarts_total{namespace=\"qa\"})",
+              "legendFormat": "{{pod}}",
+              "refId": "A"
+            }
+          ],
+          "title": "容器重启次数（累计）",
+          "type": "timeseries"
+        },
+        {
+          "datasource": { "type": "prometheus", "uid": "prometheus" },
+          "fieldConfig": { "defaults": { "unit": "short" }, "overrides": [] },
+          "gridPos": { "h": 7, "w": 12, "x": 12, "y": 8 },
+          "id": 5,
+          "options": { "showHeader": true, "cellHeight": "sm" },
+          "targets": [
+            {
+              "datasource": { "type": "prometheus", "uid": "prometheus" },
+              "expr": "sum by (pod, phase) (kube_pod_status_phase{namespace=\"qa\"} == 1)",
+              "format": "table",
+              "instant": true,
+              "legendFormat": "",
+              "refId": "A"
+            }
+          ],
+          "title": "Pod 状态分布",
+          "transformations": [{ "id": "organize", "options": { "excludeByName": { "Time": true } } }],
+          "type": "table"
+        },
+        {
+          "datasource": { "type": "prometheus", "uid": "prometheus" },
+          "fieldConfig": {
+            "defaults": { "unit": "cores", "min": 0 },
+            "overrides": []
+          },
+          "gridPos": { "h": 7, "w": 12, "x": 0, "y": 15 },
+          "id": 6,
+          "options": {
+            "legend": { "displayMode": "list", "placement": "bottom", "showLegend": true },
+            "tooltip": { "mode": "multi", "sort": "none" }
+          },
+          "targets": [
+            {
+              "datasource": { "type": "prometheus", "uid": "prometheus" },
+              "expr": "sum by (pod) (rate(container_cpu_usage_seconds_total{namespace=\"qa\",container!=\"\"}[5m]))",
+              "legendFormat": "{{pod}}",
+              "refId": "A"
+            }
+          ],
+          "title": "Pod CPU（核对 qa 配额 4C/14C）",
+          "type": "timeseries"
+        },
+        {
+          "datasource": { "type": "prometheus", "uid": "prometheus" },
+          "fieldConfig": {
+            "defaults": { "unit": "bytes", "min": 0 },
+            "overrides": []
+          },
+          "gridPos": { "h": 7, "w": 12, "x": 12, "y": 15 },
+          "id": 7,
+          "options": {
+            "legend": { "displayMode": "list", "placement": "bottom", "showLegend": true },
+            "tooltip": { "mode": "multi", "sort": "none" }
+          },
+          "targets": [
+            {
+              "datasource": { "type": "prometheus", "uid": "prometheus" },
+              "expr": "sum by (pod) (container_memory_working_set_bytes{namespace=\"qa\",container!=\"\"})",
+              "legendFormat": "{{pod}}",
+              "refId": "A"
+            }
+          ],
+          "title": "Pod 内存（核对 qa 配额 8Gi/20Gi）",
+          "type": "timeseries"
+        },
+        {
+          "collapsed": false,
+          "gridPos": { "h": 1, "w": 24, "x": 0, "y": 22 },
+          "id": 102,
+          "panels": [],
+          "title": "业务指标（core /metrics + postgres-exporter）",
+          "type": "row"
+        },
+        {
+          "datasource": { "type": "prometheus", "uid": "prometheus" },
+          "fieldConfig": {
+            "defaults": { "unit": "reqps", "min": 0 },
+            "overrides": []
+          },
+          "gridPos": { "h": 7, "w": 12, "x": 0, "y": 23 },
+          "id": 8,
+          "options": {
+            "legend": { "displayMode": "list", "placement": "bottom", "showLegend": true },
+            "tooltip": { "mode": "multi", "sort": "none" }
+          },
+          "targets": [
+            {
+              "datasource": { "type": "prometheus", "uid": "prometheus" },
+              "expr": "sum by (service, status) (rate(http_client_requests_total[5m]))",
+              "legendFormat": "{{service}} / {{status}}",
+              "refId": "A"
+            }
+          ],
+          "title": "core 出站请求速率（按下游与状态码）",
+          "type": "timeseries"
+        },
+        {
+          "datasource": { "type": "prometheus", "uid": "prometheus" },
+          "fieldConfig": {
+            "defaults": { "unit": "s", "min": 0 },
+            "overrides": []
+          },
+          "gridPos": { "h": 7, "w": 12, "x": 12, "y": 23 },
+          "id": 9,
+          "options": {
+            "legend": { "displayMode": "list", "placement": "bottom", "showLegend": true },
+            "tooltip": { "mode": "multi", "sort": "none" }
+          },
+          "targets": [
+            {
+              "datasource": { "type": "prometheus", "uid": "prometheus" },
+              "expr": "histogram_quantile(0.95, sum by (le) (rate(backtest_duration_seconds_bucket[10m])))",
+              "legendFormat": "p95",
+              "refId": "A"
+            },
+            {
+              "datasource": { "type": "prometheus", "uid": "prometheus" },
+              "expr": "sum(backtest_runs_active)",
+              "legendFormat": "active runs",
+              "refId": "B"
+            }
+          ],
+          "title": "回测时长 p95 / 进行中的 run 数",
+          "type": "timeseries"
+        },
+        {
+          "datasource": { "type": "prometheus", "uid": "prometheus" },
+          "fieldConfig": {
+            "defaults": { "unit": "short", "min": 0 },
+            "overrides": []
+          },
+          "gridPos": { "h": 7, "w": 12, "x": 0, "y": 30 },
+          "id": 10,
+          "options": {
+            "legend": { "displayMode": "list", "placement": "bottom", "showLegend": true },
+            "tooltip": { "mode": "multi", "sort": "none" }
+          },
+          "targets": [
+            {
+              "datasource": { "type": "prometheus", "uid": "prometheus" },
+              "expr": "pg_up",
+              "legendFormat": "pg_up",
+              "refId": "A"
+            },
+            {
+              "datasource": { "type": "prometheus", "uid": "prometheus" },
+              "expr": "sum(pg_stat_database_numbackends) - sum(pg_stat_database_numbackends{datname=\"postgres\"})",
+              "legendFormat": "业务库连接数",
+              "refId": "B"
+            }
+          ],
+          "title": "PostgreSQL（存活 / 连接数）",
+          "type": "timeseries"
+        },
+        {
+          "datasource": { "type": "loki", "uid": "loki" },
+          "gridPos": { "h": 9, "w": 12, "x": 12, "y": 30 },
+          "id": 11,
+          "options": {
+            "dedupStrategy": "none",
+            "enableLogDetails": true,
+            "showTime": true,
+            "sortOrder": "Descending",
+            "wrapLogMessage": true
+          },
+          "targets": [
+            {
+              "datasource": { "type": "loki", "uid": "loki" },
+              "expr": "{namespace=\"qa\"}",
+              "queryType": "range",
+              "refId": "A"
+            }
+          ],
+          "title": "qa 日志（Loki）",
+          "type": "logs"
+        },
+        {
+          "gridPos": { "h": 9, "w": 12, "x": 0, "y": 39 },
+          "id": 12,
+          "options": {
+            "content": "## 怎么找一条 trace\n\n1. 任何一个服务的响应头都带 `X-Trace-ID`（kit/otel 的 server 中间件回写）；入站带 `traceparent` 时沿用上游 trace_id。\n2. Grafana → Explore → 数据源 `Tempo`（uid `tempo`）→ TraceQL 示例：\n\n```\n{ resource.service.name = \"analysis-service\" }\n{ span.backtest.strategy = \"momentum\" }\n{ name = \"execution.order.submit\" && status = error }\n```\n\n3. 业务 span 的属性（已接线）：\n   - `backtest.run`：`backtest.strategy` / `backtest.kernel` / `backtest.stock_pool_size` / `backtest.start_date` / `backtest.end_date`，成功后补 `backtest.run_id` / `backtest.status`。\n   - `execution.order.submit`：`order.symbol` / `order.side` / `order.type` / `order.quantity` / `order.decision_id`，成功后补 `order.id` / `order.status`。\n4. 从 span 跳日志：Tempo 数据源已配 `tracesToLogsV2`（Loki uid `loki`，按 traceID 过滤）。\n\n> 未覆盖：异步 worker（`cmd/worker`）执行回测时尚未携带 traceparent（独立进程，另立单）。",
+            "mode": "markdown"
+          },
+          "pluginVersion": "11.0.0",
+          "title": "Trace 查询指引（X-Trace-ID / TraceQL）",
+          "type": "text"
+        }
+      ],
+      "refresh": "30s",
+      "schemaVersion": 39,
+      "tags": ["qa", "tellurion", "adr-054"],
+      "templating": { "list": [] },
+      "time": { "from": "now-6h", "to": "now" },
+      "timezone": "browser",
+      "title": "QA 平台总览（tellurion）",
+      "uid": "qa-overview",
+      "version": 1
+    }
