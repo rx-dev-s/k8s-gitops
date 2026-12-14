@@ -39,7 +39,7 @@ spec:
     spec:
       containers:
         - name: analytics
-          image: 127.0.0.1:5000/qa/tellurion-analytics:8623092
+          image: 127.0.0.1:5000/qa/tellurion-analytics:11f53d9
           imagePullPolicy: IfNotPresent
           args:
             - -addr
