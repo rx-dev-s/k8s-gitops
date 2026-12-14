@@ -1,0 +1,66 @@
+# 黑盒探针：只覆盖「健康路径已在仓内文档/清单里钉死」的三个服务（ADR-054 D5 / P4）。
+#
+# 为什么只三个：其余服务的健康端点没有一处权威写法（各仓 README 与 compose 探针不一致），
+# 猜一个路径写进 Probe 只会制造「一直红但没人知道该信谁」的噪声。补之前先在对应仓确认路径。
+#
+# 依赖：Probe CRD 由同组的 kube-prometheus-stack 安装；blackbox-exporter Service 由
+# platform/blackbox-exporter.yaml 提供（服务名 = release 名，端口 9115）。
+apiVersion: monitoring.coreos.com/v1
+kind: Probe
+metadata:
+  name: qa-analysis-health
+  namespace: observability
+spec:
+  jobName: qa-analysis-health
+  interval: 30s
+  module: http_2xx
+  prober:
+    url: blackbox-exporter.observability.svc:9115
+    path: /probe
+  targets:
+    staticConfig:
+      static:
+        - http://analysis-service-svc.qa.svc.cluster.local:8085/api/health
+      labels:
+        service: analysis-service
+        env: qa
+---
+apiVersion: monitoring.coreos.com/v1
+kind: Probe
+metadata:
+  name: qa-data-health
+  namespace: observability
+spec:
+  jobName: qa-data-health
+  interval: 30s
+  module: http_2xx
+  prober:
+    url: blackbox-exporter.observability.svc:9115
+    path: /probe
+  targets:
+    staticConfig:
+      static:
+        - http://data-service-svc.qa.svc.cluster.local:8081/health
+      labels:
+        service: data-service
+        env: qa
+---
+apiVersion: monitoring.coreos.com/v1
+kind: Probe
+metadata:
+  name: qa-ai-healthz
+  namespace: observability
+spec:
+  jobName: qa-ai-healthz
+  interval: 30s
+  module: http_2xx
+  prober:
+    url: blackbox-exporter.observability.svc:9115
+    path: /probe
+  targets:
+    staticConfig:
+      static:
+        - http://ai-service-svc.qa.svc.cluster.local:8086/healthz
+      labels:
+        service: ai-service
+        env: qa
