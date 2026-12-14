@@ -40,7 +40,7 @@ spec:
     spec:
       containers:
         - name: strategy
-          image: 127.0.0.1:5000/qa/tellurion-strategy:c80d81b
+          image: 127.0.0.1:5000/qa/tellurion-strategy:d1ce2c3
           imagePullPolicy: IfNotPresent
           args:
             - -addr
