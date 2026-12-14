@@ -1,0 +1,71 @@
+# Tempo（单二进制）：收 OTLP 追踪，保留 7 天，本地盘 2Gi（ADR-054 D5）。
+#
+# ⚠️ 上游把 `grafana/tempo`（单二进制）标记为 deprecated，官方替代是
+# `tempo-distributed`（微服务版，单节点要 7 组副本，8C/15Gi 放不下）。
+# 这里锁 1.24.x 单二进制，并登记迁移条件：宿主扩容或改多节点后切 distributed。
+#
+# 采样不在 Tempo 侧做：ADR-054 D5 定的是「业务仓按 10–20% 采样，错误与慢请求由
+# tail sampling 保留」。tail sampling 属 P3 埋点落地后的施工项，本批只把接收端
+# 与存储立起来，避免「埋点了却没有接收端」的空转。
+#
+# 端点：observability 命名空间内 tempo:4317(gRPC) / tempo:4318(HTTP)。
+apiVersion: argoproj.io/v1alpha1
+kind: Application
+metadata:
+  name: tempo
+  namespace: argocd
+  finalizers:
+    - resources-finalizer.argocd.argoproj.io
+spec:
+  project: default
+  destination:
+    server: https://kubernetes.default.svc
+    namespace: observability
+  source:
+    repoURL: https://grafana.github.io/helm-charts
+    chart: tempo
+    targetRevision: "1.*"
+    helm:
+      releaseName: tempo
+      values: |
+        tempo:
+          retention: 168h
+          reportingEnabled: false
+          multitenancyEnabled: false
+          resources:
+            requests:
+              cpu: 100m
+              memory: 256Mi
+            limits:
+              cpu: 500m
+              memory: 1Gi
+          storage:
+            trace:
+              backend: local
+              local:
+                path: /var/tempo/traces
+              wal:
+                path: /var/tempo/wal
+          receivers:
+            otlp:
+              protocols:
+                grpc:
+                  endpoint: 0.0.0.0:4317
+                http:
+                  endpoint: 0.0.0.0:4318
+        persistence:
+          enabled: true
+          storageClassName: local-path
+          size: 2Gi
+  syncPolicy:
+    automated:
+      prune: true
+      selfHeal: true
+    syncOptions:
+      - CreateNamespace=false
+    retry:
+      limit: 5
+      backoff:
+        duration: 10s
+        factor: 2
+        maxDuration: 3m

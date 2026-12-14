@@ -18,6 +18,9 @@ metadata:
   namespace: qa
   labels:
     app: analysis-service
+    # 只有正式 Service 带这个标记：别名 Service 也匹配 app=analysis-service，
+    # 两个都抓会让同一批指标出现两套 instance 序列（求和翻倍）。
+    metrics.tellurion.dev/scrape: "true"
 spec:
   selector:
     app: analysis-service

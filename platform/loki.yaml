@@ -1,0 +1,98 @@
+# Loki（单二进制模式）：只收日志，保留 7 天，本地盘 5Gi（ADR-054 D5）。
+#
+# 单节点不跑分布式三件套（read / write / backend 副本置 0），也关掉 gateway 与缓存：
+# 缓存组件在 8C/15Gi 上是纯浪费，且会额外吃掉 observability 配额。
+#
+# 推送地址给 Alloy 用：http://loki.observability.svc.cluster.local:3100
+apiVersion: argoproj.io/v1alpha1
+kind: Application
+metadata:
+  name: loki
+  namespace: argocd
+  finalizers:
+    - resources-finalizer.argocd.argoproj.io
+spec:
+  project: default
+  destination:
+    server: https://kubernetes.default.svc
+    namespace: observability
+  source:
+    repoURL: https://grafana.github.io/helm-charts
+    chart: loki
+    targetRevision: "6.*"
+    helm:
+      releaseName: loki
+      values: |
+        deploymentMode: SingleBinary
+
+        loki:
+          auth_enabled: false
+          commonConfig:
+            replication_factor: 1
+          storage:
+            type: filesystem
+          limits_config:
+            retention_period: 168h
+          compactor:
+            retention_enabled: true
+            delete_request_store: filesystem
+          schemaConfig:
+            configs:
+              - from: "2024-04-01"
+                store: tsdb
+                object_store: filesystem
+                schema: v13
+                index:
+                  prefix: loki_index_
+                  period: 24h
+
+        singleBinary:
+          replicas: 1
+          resources:
+            requests:
+              cpu: 100m
+              memory: 256Mi
+            limits:
+              cpu: "1"
+              memory: 1Gi
+          persistence:
+            enabled: true
+            storageClass: local-path
+            size: 5Gi
+
+        read:
+          replicas: 0
+        write:
+          replicas: 0
+        backend:
+          replicas: 0
+        chunksCache:
+          enabled: false
+        resultsCache:
+          enabled: false
+        # canary 不能关：chart 的 validate.yaml 在关闭时直接 fail 渲染
+        # （"Helm test requires the Loki Canary to be enabled"），
+        # 留着也顺带提供「写入链路是否通」的现成信号。
+        lokiCanary:
+          enabled: true
+          resources:
+            requests:
+              cpu: 20m
+              memory: 32Mi
+            limits:
+              cpu: 100m
+              memory: 96Mi
+        gateway:
+          enabled: false
+  syncPolicy:
+    automated:
+      prune: true
+      selfHeal: true
+    syncOptions:
+      - CreateNamespace=false
+    retry:
+      limit: 5
+      backoff:
+        duration: 10s
+        factor: 2
+        maxDuration: 3m

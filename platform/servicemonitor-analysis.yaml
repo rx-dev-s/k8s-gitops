@@ -1,0 +1,35 @@
+# 业务指标抓取：analysis-service 的 /metrics（ADR-017 §1 的四条核心指标）。
+#
+# 为什么放 platform/ 而不是 apps/analysis-service/：
+#   ServiceMonitor 是 CR（monitoring.coreos.com），CRD 由同组的 kube-prometheus-stack 安装。
+#   放进 apps/ 会被 qa-apps 在 CRD 还没落地时同步失败（qa-apps 管的是业务工作负载，
+#   不该因为观测面缺 CRD 而 Degraded）。放这里至少与 CRD 的安装者在同一个 Application 里，
+#   并用 sync-wave 让它在子 Application 之后应用；首次同步若仍撞「CRD 未就绪」，
+#   ArgoCD 的重试（limit 5 / 指数退避）会自愈。
+#
+# 只抓 analysis-service-svc：qa 里还有同名别名 Service（UI 的 nginx 反代用），
+# 两个都抓会产生同一批指标的重复序列（instance 不同 ⇒ 求和翻倍）。
+# 因此给正式 Service 打 metrics.tellurion.dev/scrape=true，选择器只认这个标签。
+#
+# /metrics 在 core 的 publicPaths 里（与 /healthz 同档），不需要 token。
+apiVersion: monitoring.coreos.com/v1
+kind: ServiceMonitor
+metadata:
+  name: analysis-service
+  namespace: qa
+  annotations:
+    argocd.argoproj.io/sync-wave: "10"
+  labels:
+    app: analysis-service
+spec:
+  namespaceSelector:
+    matchNames:
+      - qa
+  selector:
+    matchLabels:
+      metrics.tellurion.dev/scrape: "true"
+  endpoints:
+    - port: http
+      path: /metrics
+      interval: 30s
+      scrapeTimeout: 10s

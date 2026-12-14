@@ -1,0 +1,164 @@
+# Prometheus + Alertmanager + Grafana + kube-state-metrics + node-exporter（ADR-054 D5）。
+#
+# 资源口径：宿主 8C/15Gi，qa 已预留 4C/8Gi；观测面整体配额 1C/2Gi 预留、3C/4Gi 上限
+# （homelab-terraform:observability.tf）。本文件里所有 requests 之和必须留在该配额内。
+#
+# 保留 7 天、本地盘 5Gi：单节点没有对象存储，Prometheus 用 local-path PVC；
+# 磁盘重建即丢指标，这是 QA 可接受的代价（ADR-054 §5）。
+#
+# Grafana 管理员口令由 chart 自生成 Secret（不进 git）；MCP 用 Viewer 级
+# service account token（见 tellurion-devkit:skills/qa-env-map/references/mcp-wiring.md）。
+apiVersion: argoproj.io/v1alpha1
+kind: Application
+metadata:
+  name: kube-prometheus-stack
+  namespace: argocd
+  finalizers:
+    - resources-finalizer.argocd.argoproj.io
+spec:
+  project: default
+  destination:
+    server: https://kubernetes.default.svc
+    namespace: observability
+  source:
+    repoURL: https://prometheus-community.github.io/helm-charts
+    chart: kube-prometheus-stack
+    targetRevision: "65.*"
+    helm:
+      releaseName: kps
+      values: |
+        crds:
+          enabled: true
+
+        prometheusOperator:
+          resources:
+            requests:
+              cpu: 50m
+              memory: 96Mi
+            limits:
+              cpu: 200m
+              memory: 256Mi
+
+        prometheus:
+          prometheusSpec:
+            retention: 7d
+            resources:
+              requests:
+                cpu: 200m
+                memory: 512Mi
+              limits:
+                cpu: "1"
+                memory: 2Gi
+            storageSpec:
+              volumeClaimTemplate:
+                spec:
+                  storageClassName: local-path
+                  accessModes: ["ReadWriteOnce"]
+                  resources:
+                    requests:
+                      storage: 5Gi
+            # 打开三个选择器：后续施工单只加 ServiceMonitor / Probe，不必改这里。
+            serviceMonitorSelectorNilUsesHelmValues: false
+            podMonitorSelectorNilUsesHelmValues: false
+            probeSelectorNilUsesHelmValues: false
+          service:
+            type: ClusterIP
+
+        alertmanager:
+          alertmanagerSpec:
+            resources:
+              requests:
+                cpu: 50m
+                memory: 64Mi
+              limits:
+                cpu: 200m
+                memory: 256Mi
+            storage:
+              volumeClaimTemplate:
+                spec:
+                  storageClassName: local-path
+                  accessModes: ["ReadWriteOnce"]
+                  resources:
+                    requests:
+                      storage: 1Gi
+          # 飞书中继形态未裁决（ADR-054 §6 第 2 条），本批只留 null receiver：
+          # 不写一个指向不存在 Service 的 webhook，避免 Alertmanager 起来就报投递失败。
+          config:
+            route:
+              receiver: "null"
+              group_by: [alertname, namespace]
+            receivers:
+              - name: "null"
+
+        grafana:
+          resources:
+            requests:
+              cpu: 100m
+              memory: 256Mi
+            limits:
+              cpu: 500m
+              memory: 512Mi
+          persistence:
+            enabled: true
+            storageClassName: local-path
+            size: 2Gi
+          ingress:
+            enabled: true
+            ingressClassName: traefik
+            hosts:
+              - grafana.192.168.0.102.nip.io
+          "grafana.ini":
+            analytics:
+              reporting_enabled: false
+            log:
+              mode: console
+          # 数据源：Prometheus 默认；Loki / Tempo 用固定 uid，便于后续
+          # 「trace → logs」「logs → trace」互相跳转时直接引用。
+          additionalDataSources:
+            - name: Loki
+              uid: loki
+              type: loki
+              access: proxy
+              url: http://loki.observability.svc.cluster.local:3100
+            - name: Tempo
+              uid: tempo
+              type: tempo
+              access: proxy
+              url: http://tempo.observability.svc.cluster.local:3200
+              jsonData:
+                tracesToLogsV2:
+                  datasourceUid: loki
+                  spanStartTimeShift: "-5m"
+                  spanEndTimeShift: "5m"
+                  filterByTraceID: true
+
+        kube-state-metrics:
+          resources:
+            requests:
+              cpu: 30m
+              memory: 64Mi
+            limits:
+              cpu: 200m
+              memory: 192Mi
+
+        prometheus-node-exporter:
+          resources:
+            requests:
+              cpu: 20m
+              memory: 32Mi
+            limits:
+              cpu: 100m
+              memory: 96Mi
+  syncPolicy:
+    automated:
+      prune: true
+      selfHeal: true
+    syncOptions:
+      - CreateNamespace=false
+      - ServerSideApply=true
+    retry:
+      limit: 5
+      backoff:
+        duration: 10s
+        factor: 2
+        maxDuration: 3m
