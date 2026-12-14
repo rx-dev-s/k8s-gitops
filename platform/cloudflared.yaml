@@ -1,0 +1,80 @@
+# Cloudflare Tunnel 连接器（ADR-054 公网访问面）
+#
+# 作用：把 clusters 内的 4 个服务经 Cloudflare 隧道暴露到公网，**不开路由器入站端口**，
+#   TLS 由 Cloudflare 终结，认证由 Cloudflare Access（邮箱 OTP / SSO）前置。
+#
+# 形态：**remotely-managed tunnel**（cloudflared 只跑 `--token`）。因此：
+#   - 公网主机名 → 内部 origin 的映射、Access 策略，都在 Cloudflare Zero Trust 面板配（远端）；
+#   - token 不入 git：由运维在宿主执行
+#       kubectl -n cloudflared create secret generic cloudflared-tunnel-token \
+#         --from-literal=token=<CF_TUNNEL_TOKEN>
+#     创建（ArgoCD 不管这个 Secret，不会被 prune）。
+#
+# 面板里 4 条 Public Hostname 的 origin（cloudflared 在集群内，用 ClusterIP DNS）：
+#   grafana.<你的域名>   -> http://kps-grafana.observability.svc.cluster.local:80
+#   argocd.<你的域名>    -> https://argocd-server.argocd.svc.cluster.local:443   （勾 No TLS Verify）
+#   analysis.<你的域名>  -> http://analysis-service-svc.qa.svc.cluster.local:8085
+#   ui.<你的域名>        -> http://tellurion-ui-svc.qa.svc.cluster.local:80
+#
+# 先决：Secret 未建时，Pod 会停在 CreateContainerConfigError（预期，建好 Secret 自动恢复）。
+apiVersion: v1
+kind: Namespace
+metadata:
+  name: cloudflared
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: cloudflared
+  namespace: cloudflared
+  labels:
+    app.kubernetes.io/name: cloudflared
+spec:
+  replicas: 2
+  selector:
+    matchLabels:
+      app.kubernetes.io/name: cloudflared
+  template:
+    metadata:
+      labels:
+        app.kubernetes.io/name: cloudflared
+    spec:
+      securityContext:
+        runAsNonRoot: true
+        runAsUser: 65532
+      containers:
+        - name: cloudflared
+          image: cloudflare/cloudflared:2026.12.0
+          args:
+            - tunnel
+            - --no-autoupdate
+            - --metrics
+            - 0.0.0.0:2000
+            - run
+            - --token
+            - $(TUNNEL_TOKEN)
+          env:
+            - name: TUNNEL_TOKEN
+              valueFrom:
+                secretKeyRef:
+                  name: cloudflared-tunnel-token
+                  key: token
+          resources:
+            requests:
+              cpu: 50m
+              memory: 64Mi
+            limits:
+              cpu: 200m
+              memory: 128Mi
+          livenessProbe:
+            httpGet:
+              path: /ready
+              port: 2000
+            initialDelaySeconds: 10
+            periodSeconds: 20
+          readinessProbe:
+            httpGet:
+              path: /ready
+              port: 2000
+            initialDelaySeconds: 5
+            periodSeconds: 10
