@@ -112,8 +112,25 @@ spec:
               reporting_enabled: false
             log:
               mode: console
-          # 数据源由后续施工单补（Loki / Tempo / blackbox），本批先只留默认 Prometheus。
-          additionalDataSources: []
+          # 数据源：Prometheus 默认；Loki / Tempo 用固定 uid，便于后续
+          # 「trace → logs」「logs → trace」互相跳转时直接引用。
+          additionalDataSources:
+            - name: Loki
+              uid: loki
+              type: loki
+              access: proxy
+              url: http://loki.observability.svc.cluster.local:3100
+            - name: Tempo
+              uid: tempo
+              type: tempo
+              access: proxy
+              url: http://tempo.observability.svc.cluster.local:3200
+              jsonData:
+                tracesToLogsV2:
+                  datasourceUid: loki
+                  spanStartTimeShift: "-5m"
+                  spanEndTimeShift: "5m"
+                  filterByTraceID: true
 
         kube-state-metrics:
           resources:
