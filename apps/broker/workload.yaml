@@ -56,6 +56,15 @@ spec:
             - -cash
             - "100000000"
           env:
+            # ADR-054 D5：追踪导出到集群内 Tempo（OTLP HTTP :4318）。
+            - name: OTEL_SERVICE_NAME
+              value: broker-service
+            - name: OTEL_EXPORTER_OTLP_ENDPOINT
+              value: http://tempo.observability.svc.cluster.local:4318
+            - name: OTEL_EXPORTER_OTLP_INSECURE
+              value: "true"
+            - name: OTEL_TRACES_SAMPLER_ARG
+              value: "0.15"
             - name: BROKER_SERVICE_TOKEN
               valueFrom:
                 secretKeyRef:
