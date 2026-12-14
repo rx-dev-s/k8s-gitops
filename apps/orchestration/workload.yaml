@@ -39,7 +39,7 @@ spec:
     spec:
       containers:
         - name: orchestration
-          image: 127.0.0.1:5000/qa/tellurion-orchestration:49d6301
+          image: 127.0.0.1:5000/qa/tellurion-orchestration:01632ca
           imagePullPolicy: IfNotPresent
           args:
             - -addr
