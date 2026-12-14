@@ -1,0 +1,62 @@
+# blackbox-exporter：黑盒探针的执行端（ADR-054 D5）。
+#
+# 本批只立执行端，不立探针本身：对 /healthz、/readyz 与一次回测 smoke 的
+# Probe 资源属 P4（`qa-ops run_smoke` 的验证腿复用同一套模块），
+# 提前写一张没人维护的 Probe 清单只会变成噪声。
+#
+# Prometheus 侧已打开 probeSelectorNilUsesHelmValues=false，
+# 因此 P4 新增 Probe 时不需要改 kube-prometheus-stack。
+apiVersion: argoproj.io/v1alpha1
+kind: Application
+metadata:
+  name: blackbox-exporter
+  namespace: argocd
+  finalizers:
+    - resources-finalizer.argocd.argoproj.io
+spec:
+  project: default
+  destination:
+    server: https://kubernetes.default.svc
+    namespace: observability
+  source:
+    repoURL: https://prometheus-community.github.io/helm-charts
+    chart: prometheus-blackbox-exporter
+    targetRevision: "8.*"
+    helm:
+      releaseName: blackbox-exporter
+      values: |
+        resources:
+          requests:
+            cpu: 20m
+            memory: 32Mi
+          limits:
+            cpu: 100m
+            memory: 96Mi
+        config:
+          modules:
+            http_2xx:
+              prober: http
+              timeout: 5s
+              http:
+                preferred_ip_protocol: ip4
+                valid_http_versions: ["HTTP/1.1", "HTTP/2.0"]
+                valid_status_codes: [200]
+            http_post_2xx:
+              prober: http
+              timeout: 10s
+              http:
+                method: POST
+                preferred_ip_protocol: ip4
+                valid_status_codes: [200]
+  syncPolicy:
+    automated:
+      prune: true
+      selfHeal: true
+    syncOptions:
+      - CreateNamespace=false
+    retry:
+      limit: 5
+      backoff:
+        duration: 10s
+        factor: 2
+        maxDuration: 3m

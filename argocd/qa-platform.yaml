@@ -1,0 +1,44 @@
+# 观测面入口（ADR-054 D5）：只在本仓注册「平台」这一组，互相独立的 Application 住 platform/。
+#
+# 与 qa-apps 的分工：
+#   - qa-apps    → path: apps     → namespace: qa（业务工作负载，见 apps/**/workload.yaml）
+#   - qa-platform→ path: platform → namespace: argocd（只创建子 Application CR）
+#
+# 为什么 destination 写 argocd：platform/ 里的清单都是 Application 对象，它们的
+# metadata.namespace 已经是 argocd；写成 observability 会让 namespace 缺省值误导读者。
+#
+# CreateNamespace=false：observability 命名空间由 Terraform 建（homelab-terraform:observability.tf），
+# ArgoCD 不建 namespace —— 与 qa-apps 同一口径。
+#
+# 观测栈与业务栈同用 prune + selfHeal：手工 kubectl 改观测栈同样会被回滚；
+# 调整只走 git。回滚用 git revert，不用 argocd rollback。
+apiVersion: argoproj.io/v1alpha1
+kind: Application
+metadata:
+  name: qa-platform
+  namespace: argocd
+  finalizers:
+    - resources-finalizer.argocd.argoproj.io
+spec:
+  project: default
+  source:
+    repoURL: https://github.com/rx-dev-s/k8s-gitops.git
+    targetRevision: main
+    path: platform
+    directory:
+      recurse: true
+  destination:
+    server: https://kubernetes.default.svc
+    namespace: argocd
+  syncPolicy:
+    automated:
+      prune: true
+      selfHeal: true
+    syncOptions:
+      - CreateNamespace=false
+    retry:
+      limit: 5
+      backoff:
+        duration: 10s
+        factor: 2
+        maxDuration: 3m

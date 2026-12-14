@@ -1,0 +1,96 @@
+# Alloy：把集群 Pod 日志送进 Loki（ADR-054 D5；Promtail 已被上游弃用，统一用 Alloy）。
+#
+# 采集范围：全部命名空间（含 kube-system）——排查「为什么这个 Pod 一直 Pending」
+# 需要调度器与 kubelet 侧日志，只收 qa 会把一半证据留在门外。
+#
+# 首次 sync 后必须核对两件事（见 PR 说明）：
+#   1. Alloy 能列出 Pod（RBAC 不足会报 forbidden，需要在 chart 的 rbac 或
+#      单独 ClusterRole 里补 pods / pods/log / namespaces / nodes 的 get,list,watch）；
+#   2. Loki 推送地址可达（loki 单二进制服务端口 3100）。
+apiVersion: argoproj.io/v1alpha1
+kind: Application
+metadata:
+  name: alloy
+  namespace: argocd
+  finalizers:
+    - resources-finalizer.argocd.argoproj.io
+spec:
+  project: default
+  destination:
+    server: https://kubernetes.default.svc
+    namespace: observability
+  source:
+    repoURL: https://grafana.github.io/helm-charts
+    chart: alloy
+    targetRevision: "0.*"
+    helm:
+      releaseName: alloy
+      values: |
+        alloy:
+          resources:
+            requests:
+              cpu: 100m
+              memory: 128Mi
+            limits:
+              cpu: 500m
+              memory: 512Mi
+          mounts:
+            varlog: true
+          configMap:
+            content: |
+              logging {
+                level  = "warn"
+                format = "logfmt"
+              }
+
+              discovery.kubernetes "pods" {
+                role = "pod"
+              }
+
+              discovery.relabel "pods" {
+                targets = discovery.kubernetes.pods.targets
+
+                rule {
+                  source_labels = ["__meta_kubernetes_namespace"]
+                  target_label  = "namespace"
+                }
+                rule {
+                  source_labels = ["__meta_kubernetes_pod_name"]
+                  target_label  = "pod"
+                }
+                rule {
+                  source_labels = ["__meta_kubernetes_pod_container_name"]
+                  target_label  = "container"
+                }
+                rule {
+                  source_labels = ["__meta_kubernetes_pod_node_name"]
+                  target_label  = "node"
+                }
+                rule {
+                  source_labels = ["__meta_kubernetes_pod_label_app"]
+                  target_label  = "app"
+                }
+              }
+
+              loki.source.kubernetes "pods" {
+                targets    = discovery.relabel.pods.output
+                forward_to = [loki.write.default.receiver]
+              }
+
+              loki.write "default" {
+                endpoint {
+                  url = "http://loki.observability.svc.cluster.local:3100/loki/api/v1/push"
+                }
+              }
+  syncPolicy:
+    automated:
+      prune: true
+      selfHeal: true
+    syncOptions:
+      - CreateNamespace=false
+    retry:
+      limit: 5
+      backoff:
+        duration: 10s
+        factor: 2
+        maxDuration: 3m
