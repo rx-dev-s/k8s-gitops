@@ -40,7 +40,7 @@ spec:
   targets:
     staticConfig:
       static:
-        - http://data-service-svc.qa.svc.cluster.local:8081/health
+        - http://data-service-svc.qa.svc.cluster.local:8081/healthz
       labels:
         service: data-service
         env: qa
