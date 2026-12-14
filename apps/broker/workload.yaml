@@ -46,7 +46,7 @@ spec:
     spec:
       containers:
         - name: broker
-          image: 127.0.0.1:5000/qa/tellurion-broker:65915b0
+          image: 127.0.0.1:5000/qa/tellurion-broker:239fc3d
           imagePullPolicy: IfNotPresent
           args:
             - -addr
