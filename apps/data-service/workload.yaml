@@ -49,6 +49,14 @@ spec:
                 secretKeyRef:
                   name: qa-app-secrets
                   key: JWT_SECRET
+            # 参考数据作业（index_daily / stocks / trading_calendar）走 Tushare 参考腿：
+            # 无 TUSHARE_TOKEN 时 ReferenceRunner 不接线，这类作业以
+            # `misconfigured: reference sync is not wired` 响亮失败。
+            - name: TUSHARE_TOKEN
+              valueFrom:
+                secretKeyRef:
+                  name: qa-app-secrets
+                  key: TUSHARE_TOKEN
           resources:
             requests:
               cpu: 100m
