@@ -45,7 +45,7 @@ data:
     }
 
     check analysis "http://analysis-service-svc.qa.svc.cluster.local:8085/api/health"
-    check data     "http://data-service-svc.qa.svc.cluster.local:8081/health"
+    check data     "http://data-service-svc.qa.svc.cluster.local:8081/healthz"
     check ai       "http://ai-service-svc.qa.svc.cluster.local:8086/healthz"
 
     exit "$fail"
