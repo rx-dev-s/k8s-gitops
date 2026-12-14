@@ -4,7 +4,10 @@
 # 猜一个路径写进 Probe 只会制造「一直红但没人知道该信谁」的噪声。补之前先在对应仓确认路径。
 #
 # 依赖：Probe CRD 由同组的 kube-prometheus-stack 安装；blackbox-exporter Service 由
-# platform/blackbox-exporter.yaml 提供（服务名 = release 名，端口 9115）。
+# platform/blackbox-exporter.yaml 提供。实际 Service 名是 Helm 生成的
+# `blackbox-exporter-prometheus-blackbox-exporter`（release + chart 名，端口 9115），
+# 不是裸 release 名 —— 2026-12-14 实测 `blackbox-exporter.observability.svc` 解析失败
+# （`no such host`），三个 Probe 全 down。改回此处前先 `kubectl -n observability get svc`。
 apiVersion: monitoring.coreos.com/v1
 kind: Probe
 metadata:
@@ -15,7 +18,7 @@ spec:
   interval: 30s
   module: http_2xx
   prober:
-    url: blackbox-exporter.observability.svc:9115
+    url: blackbox-exporter-prometheus-blackbox-exporter.observability.svc:9115
     path: /probe
   targets:
     staticConfig:
@@ -35,7 +38,7 @@ spec:
   interval: 30s
   module: http_2xx
   prober:
-    url: blackbox-exporter.observability.svc:9115
+    url: blackbox-exporter-prometheus-blackbox-exporter.observability.svc:9115
     path: /probe
   targets:
     staticConfig:
@@ -55,7 +58,7 @@ spec:
   interval: 30s
   module: http_2xx
   prober:
-    url: blackbox-exporter.observability.svc:9115
+    url: blackbox-exporter-prometheus-blackbox-exporter.observability.svc:9115
     path: /probe
   targets:
     staticConfig:
