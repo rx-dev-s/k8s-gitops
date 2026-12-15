@@ -1,0 +1,96 @@
+# S1 隔离全栈 · wave 0：独立 Postgres（**草案，未同步**）
+#
+# 这份清单住在 stacks/s1/ —— **不在 apps/ 下**。ArgoCD 的两个既有 Application
+# （qa-apps → apps/、qa-platform → platform/）都不会递归到这里；只有 argocd/s1-apps.yaml
+# 被用户在 QA 主机手工 apply 之后，本目录才会被同步。
+#
+# 与 qa 的 postgres 是两套东西：不同 namespace、不同 StatefulSet、不同 PVC（20Gi vs 30Gi）。
+# 数据目录独立 ⇒ S1 的实验/研究数据不会写进 qa 的库。
+#
+# 隔离的代价（照实记）：StorageClass 只有 local-path，同宿主同盘 ⇒ IO 与容量是共享的；
+# 20Gi 取自 /dev/sda3 剩余 45G，剩余 25G 需留给镜像层与 dump 中间文件。
+apiVersion: v1
+kind: Service
+metadata:
+  name: postgres-svc
+  namespace: s1
+  labels:
+    app: postgres
+  annotations:
+    argocd.argoproj.io/sync-wave: "0"
+spec:
+  selector:
+    app: postgres
+  ports:
+    - name: tcp-postgres
+      port: 5432
+      targetPort: 5432
+---
+apiVersion: apps/v1
+kind: StatefulSet
+metadata:
+  name: postgres
+  namespace: s1
+  annotations:
+    argocd.argoproj.io/sync-wave: "0"
+spec:
+  serviceName: postgres-svc
+  replicas: 1
+  selector:
+    matchLabels:
+      app: postgres
+  template:
+    metadata:
+      labels:
+        app: postgres
+    spec:
+      containers:
+        - name: postgres
+          image: postgres:16.15-alpine
+          ports:
+            - containerPort: 5432
+              name: tcp-postgres
+          env:
+            - name: POSTGRES_USER
+              value: postgres
+            - name: POSTGRES_DB
+              value: tellurion
+            - name: POSTGRES_PASSWORD
+              valueFrom:
+                secretKeyRef:
+                  name: s1-app-secrets
+                  key: POSTGRES_PASSWORD
+            # 子目录必须与 volumeMount 的挂载点分开（local-path 是目录型卷，
+            # PGDATA 直接用挂载点根目录会因 lost+found 类残留而拒绝启动 —— qa 实测口径）。
+            - name: PGDATA
+              value: /var/lib/postgresql/data/pgdata
+          resources:
+            # qa 是 500m/1Gi + limits 2C/4Gi；S1 把 limits 压到 1C/2Gi，
+            # 因为本 namespace 的 limits 总量硬顶 4C/6Gi（见 drafts/s1/env.tf）。
+            requests:
+              cpu: 500m
+              memory: 1Gi
+            limits:
+              cpu: "1"
+              memory: 2Gi
+          readinessProbe:
+            exec:
+              command: ["pg_isready", "-U", "postgres", "-d", "tellurion"]
+            initialDelaySeconds: 10
+            periodSeconds: 10
+            timeoutSeconds: 3
+            failureThreshold: 12
+          volumeMounts:
+            - name: data
+              mountPath: /var/lib/postgresql/data
+  volumeClaimTemplates:
+    - metadata:
+        name: data
+        annotations:
+          argocd.argoproj.io/sync-options: Prune=false
+      spec:
+        accessModes: ["ReadWriteOnce"]
+        storageClassName: local-path
+        resources:
+          requests:
+            storage: 20Gi
