@@ -2,11 +2,10 @@
 # 是可寻址的（E-V44-3）：没有 risk 规则快照 hash，每个 run 都会以
 # risk_rules_unavailable 失败 —— 不是"少个可选依赖"，是回测根本跑不了。
 #
-# 鉴权姿态（有意）：**不注入 JWT_SECRET**，改用显式声明 AUTH_INSECURE_EXPOSURE
-# = loopback-published，与 docker-compose.yml 的 full profile 一致（这四个
-# 附加值服务的三态改造尚未落地）。服务类型是 ClusterIP，集群外不可达；
-# 代价是集群内对它无鉴权。等各仓三态改造落地后改为注入 JWT_SECRET +
-# RISK_SERVICE_RESOLVE_TOKEN。
+# 鉴权姿态：全闸（第 1 态，JWT_SECRET 已配）。三态改造落地后不再用
+# AUTH_INSECURE_EXPOSURE 的开放姿态；core 调 /api/risk/resolve 与
+# /api/risk/events 时携带 service 令牌（RISK_SERVICE_RESOLVE_TOKEN /
+# RISK_SERVICE_EVENTS_TOKEN，见 analysis-service / worker workload）。
 apiVersion: v1
 kind: Service
 metadata:
@@ -66,8 +65,12 @@ spec:
                 secretKeyRef:
                   name: qa-app-secrets
                   key: DATABASE_URL
-            - name: AUTH_INSECURE_EXPOSURE
-              value: loopback-published
+            # 全闸：与 core / ai / analytics 共用同一个 JWT_SECRET。
+            - name: JWT_SECRET
+              valueFrom:
+                secretKeyRef:
+                  name: qa-app-secrets
+                  key: JWT_SECRET
             # 与 core 的 risk_service.events_enabled 对齐（出厂 false）。
             - name: RISK_EVENTS_EXPECTED
               value: "false"

@@ -123,6 +123,13 @@ spec:
               value: "true"
             - name: RISK_SERVICE_RESOLVE_URL
               value: http://risk-svc:8089
+            # risk 全闸后 resolve 是策略里的 service 档链路；token 与其它服务间
+            # 调用共用 QA_PEER_SERVICE_TOKEN（role=service + run:read/run:execute）。
+            - name: RISK_SERVICE_RESOLVE_TOKEN
+              valueFrom:
+                secretKeyRef:
+                  name: qa-app-secrets
+                  key: QA_PEER_SERVICE_TOKEN
             # full profile 的四件套：AI 反代 / 策略资产 / 异步编排 / Paper 日循环。
             - name: AI_SERVICE_URL
               value: http://ai-service-svc:8086
