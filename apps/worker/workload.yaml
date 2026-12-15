@@ -69,6 +69,12 @@ spec:
               value: "true"
             - name: RISK_SERVICE_RESOLVE_URL
               value: http://risk-svc:8089
+            # risk 全闸后 resolve 是策略里的 service 档链路；token 口径同 analysis。
+            - name: RISK_SERVICE_RESOLVE_TOKEN
+              valueFrom:
+                secretKeyRef:
+                  name: qa-app-secrets
+                  key: QA_PEER_SERVICE_TOKEN
             # 日志里实测过：不配这两个，worker 的 strategy asset gate 会指向
             # http://localhost:8090（pod 内不可达），strategy_ref 非空的 run 就拿
             # 不到定义/evidence。
