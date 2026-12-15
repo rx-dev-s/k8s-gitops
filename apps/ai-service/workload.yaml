@@ -41,7 +41,7 @@ spec:
     spec:
       containers:
         - name: ai-service
-          image: 127.0.0.1:5000/qa/tellurion-ai-service:7e09a72
+          image: 127.0.0.1:5000/qa/tellurion-ai-service:c3345b4
           imagePullPolicy: IfNotPresent
           env:
             # ADR-054 D5：追踪导出到集群内 Tempo（OTLP HTTP :4318）。
