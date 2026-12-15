@@ -40,7 +40,7 @@ spec:
     spec:
       containers:
         - name: paperday
-          image: 127.0.0.1:5000/qa/tellurion-core:19c61f5
+          image: 127.0.0.1:5000/qa/tellurion-core:c0e441d
           imagePullPolicy: IfNotPresent
           command: ["/app/paperday"]
           args:
