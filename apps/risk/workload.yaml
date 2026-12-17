@@ -45,7 +45,7 @@ spec:
     spec:
       containers:
         - name: risk
-          image: 127.0.0.1:5000/qa/tellurion-risk:8cc0214
+          image: 127.0.0.1:5000/qa/tellurion-risk:8834bf1
           imagePullPolicy: IfNotPresent
           args:
             - -addr
